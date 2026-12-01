@@ -1,5 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import {
+  businessMonthKey,
+  dateOnlyRange,
+  lastDayOfMonth,
+  rangeEnd,
+  rangeStart,
+  toDayKey,
+} from '../../common/utils/business-time';
 
 export interface CalendarEvent {
   id: string;
@@ -24,12 +32,15 @@ export class CalendarService {
     endDate?: string,
     projectId?: string,
   ): Promise<CalendarEvent[]> {
-    const rangeStart = startDate
-      ? new Date(startDate)
-      : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    const rangeEnd = endDate
-      ? new Date(endDate)
-      : new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
+    // #77 R1 / R3.1: días de Paraguay. Sin rango, el mes de Paraguay entero, con el último día incluido.
+    const month = businessMonthKey(new Date());
+    const from = startDate || `${month}-01`;
+    const to = endDate || lastDayOfMonth(month);
+    // Las reuniones son instantes: de las 00:00 de Paraguay del primer día al final del último.
+    const instants = { gte: rangeStart(from), lte: rangeEnd(to) };
+    // Los vencimientos y las fechas de los sprints son fechas: van por la fecha misma (R0.3; un ISO, por su
+    // fecha UTC, R1.2).
+    const dates = dateOnlyRange(toDayKey(from), toDayKey(to));
 
     const projectFilter = projectId ? { projectId } : {};
 
@@ -37,7 +48,7 @@ export class CalendarService {
       this.prisma.task.findMany({
         where: {
           ...projectFilter,
-          dueDate: { gte: rangeStart, lte: rangeEnd },
+          dueDate: dates,
           status: { not: 'CANCELLED' },
           project: { members: { some: { userId } } },
         },
@@ -55,10 +66,7 @@ export class CalendarService {
       this.prisma.sprint.findMany({
         where: {
           ...projectFilter,
-          OR: [
-            { startDate: { gte: rangeStart, lte: rangeEnd } },
-            { endDate: { gte: rangeStart, lte: rangeEnd } },
-          ],
+          OR: [{ startDate: dates }, { endDate: dates }],
         },
         select: {
           id: true,
@@ -74,7 +82,7 @@ export class CalendarService {
       this.prisma.meeting.findMany({
         where: {
           ...projectFilter,
-          date: { gte: rangeStart, lte: rangeEnd },
+          date: instants,
         },
         select: {
           id: true,

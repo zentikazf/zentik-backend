@@ -4,6 +4,12 @@ import { PrismaService } from '../../database/prisma.service';
 import { AppException, SprintNotFoundException } from '../../common/filters/app-exception';
 import { CreateSprintDto, UpdateSprintDto, AddTasksToSprintDto } from './dto';
 import { domainEvent } from '../../common/events/domain-event.helper';
+import {
+  addDays,
+  businessDayStart,
+  businessTodayKey,
+  toDayKey,
+} from '../../common/utils/business-time';
 
 @Injectable()
 export class SprintService {
@@ -396,25 +402,28 @@ export class SprintService {
     );
 
     // Generate daily data points
-    const start = new Date(sprint.startDate);
-    const end = new Date(sprint.endDate);
-    const today = new Date();
-    const effectiveEnd = today < end ? today : end;
+    // #77 R3.2: cuenta por día de Paraguay. Las fechas del sprint se eligen como fecha ('YYYY-MM-DD' → medianoche
+    // UTC) y van por la fecha misma; cada punto es la foto al empezar ese día de Paraguay, y llega hasta hoy de
+    // Paraguay o hasta el último día del sprint.
+    const firstDay = toDayKey(sprint.startDate.toISOString());
+    const lastDay = toDayKey(sprint.endDate.toISOString());
+    const today = businessTodayKey();
+    const effectiveLastDay = today < lastDay ? today : lastDay;
 
     const days: Array<{ date: string; ideal: number; actual: number }> = [];
-    const totalDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+    const totalDays = Math.ceil((sprint.endDate.getTime() - sprint.startDate.getTime()) / (1000 * 60 * 60 * 24));
 
-    for (let d = new Date(start); d <= effectiveEnd; d.setDate(d.getDate() + 1)) {
-      const dayIndex = Math.ceil((d.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+    for (let day = firstDay, dayIndex = 0; day <= effectiveLastDay; day = addDays(day, 1), dayIndex++) {
       const idealRemaining = totalPoints - (totalPoints / totalDays) * dayIndex;
+      const dayStart = businessDayStart(day);
 
       // Count points completed up to this date
       const pointsCompletedByDate = sprint.tasks
-        .filter((t) => t.status === 'DONE' && t.updatedAt <= d)
+        .filter((t) => t.status === 'DONE' && t.updatedAt <= dayStart)
         .reduce((sum, t) => sum + (t.storyPoints ?? 0), 0);
 
       days.push({
-        date: new Date(d).toISOString().split('T')[0],
+        date: day,
         ideal: Math.max(0, Math.round(idealRemaining * 10) / 10),
         actual: totalPoints - pointsCompletedByDate,
       });

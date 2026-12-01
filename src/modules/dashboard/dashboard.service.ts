@@ -3,6 +3,16 @@ import { PrismaService } from '../../database/prisma.service';
 import { DashboardFilterDto } from './dto';
 import { Prisma } from '@prisma/client';
 import { TicketService } from '../ticket/ticket.service';
+import { timeEntryDaysWhere, timeEntryRangeWhere } from '../time-tracking/time-tracking.service';
+import {
+  businessDayKey,
+  businessMonthKey,
+  businessMonthRange,
+  businessTodayKey,
+  dateOnly,
+  rangeEnd,
+  rangeStart,
+} from '../../common/utils/business-time';
 import {
   calculateSlaOvershoot,
   classifySlaOutcome,
@@ -121,7 +131,7 @@ export class DashboardService {
       this.getPendingTasks(orgId, dateRange, clientId, memberId),
       this.getCompletedTasks(orgId, dateRange, clientId, memberId),
       this.getTeamMembers(orgId, dateRange, monthRange, clientId, memberId),
-      this.getHours(orgId, dateRange, clientId, memberId),
+      this.getHours(orgId, timeEntryRangeWhere(startDate, endDate), clientId, memberId),
       this.getOverdueTasks(orgId, clientId, memberId),
       this.ticketService.getOpenTicketsCount(orgId),
     ]);
@@ -145,17 +155,17 @@ export class DashboardService {
   private buildDateRange(startDate?: string, endDate?: string) {
     // Sin defaults: si el usuario no envia fechas, devolvemos undefined y los
     // queries no aplican filtro de rango. Default = historico completo.
+    // #77 R1: 'YYYY-MM-DD' es un dia de Paraguay con el ultimo dia entero; un ISO va tal cual (R1.2).
     return {
-      start: startDate ? new Date(startDate) : undefined,
-      end: endDate ? new Date(endDate) : undefined,
+      start: startDate ? rangeStart(startDate) : undefined,
+      end: endDate ? rangeEnd(endDate) : undefined,
     };
   }
 
   private buildCurrentMonthRange() {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    return { start, end };
+    // #77 R3.1: el mes de Paraguay; `end` es su ultimo milisegundo, como hasta ahora.
+    const { gte, lte } = businessMonthRange(businessMonthKey(new Date()));
+    return { start: gte, end: lte };
   }
 
   private async getActiveProjects(orgId: string, clientId?: string, memberId?: string) {
@@ -342,7 +352,8 @@ export class DashboardService {
         by: ['userId'],
         where: {
           userId: { in: memberIds },
-          startTime: { gte: monthRange.start, lte: monthRange.end },
+          // #77 R3.3: por workedOn, o sin workedOn por el dia de Paraguay de startTime, del 1° al ultimo dia del mes.
+          ...timeEntryDaysWhere(businessDayKey(monthRange.start), businessDayKey(monthRange.end)),
           task: { project: { organizationId: orgId } },
         },
         _sum: { duration: true },
@@ -397,6 +408,8 @@ export class DashboardService {
   ) {
     // dueDate es un target no bloqueante: exponemos como métrica las tareas
     // con fecha límite vencida que todavía no están cerradas.
+    // #77 R3.4 / D7: dueDate es la medianoche UTC del día elegido. Vencida = anterior a hoy en Paraguay: la que
+    // vence hoy no está vencida hasta que termina el día.
     const where: Prisma.TaskWhereInput = {
       project: {
         organizationId: orgId,
@@ -404,7 +417,7 @@ export class DashboardService {
         ...(clientId && { clientId }),
       },
       status: { notIn: ['DONE', 'CANCELLED'] },
-      dueDate: { lt: new Date() },
+      dueDate: { lt: dateOnly(businessTodayKey()) },
     };
     if (memberId) where.assignments = { some: { userId: memberId } };
 
@@ -429,9 +442,13 @@ export class DashboardService {
     return { count: tasks.length, items: tasks };
   }
 
+  /**
+   * #77 R3.3: `hours` es el filtro de horas del rango (`timeEntryRangeWhere`): por workedOn, o sin workedOn por el
+   * dia de Paraguay de startTime; con un ISO completo, startTime como antes; sin fechas, todas.
+   */
   private async getHours(
     orgId: string,
-    dateRange: { start?: Date; end?: Date },
+    hours: Prisma.TimeEntryWhereInput,
     clientId?: string,
     memberId?: string,
   ) {
@@ -447,12 +464,7 @@ export class DashboardService {
     const timeEntries = await this.prisma.timeEntry.findMany({
       where: {
         task: taskFilter,
-        ...((dateRange.start || dateRange.end) && {
-          startTime: {
-            ...(dateRange.start && { gte: dateRange.start }),
-            ...(dateRange.end && { lte: dateRange.end }),
-          },
-        }),
+        ...hours,
       },
       include: {
         task: {

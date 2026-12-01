@@ -1,11 +1,52 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma } from '@prisma/client';
+import { AppException } from '../../common/filters/app-exception';
+import {
+  addDays,
+  businessDayKey,
+  businessDayRange,
+  businessDayStart,
+  businessMonthKey,
+  businessMonthRange,
+  businessTodayKey,
+  dateOnly,
+  dateOnlyRange,
+  hasIsoParam,
+  rangeEnd,
+  rangeStart,
+  toDayKey,
+} from '../../common/utils/business-time';
+import { csvEscape } from '../ticket/ticket.service';
+import { timeEntryDaysWhere } from '../time-tracking/time-tracking.service';
 
 export interface DateRange {
   startDate: Date;
   endDate: Date;
 }
+
+/** #76 — una fila por cliente; `counts` va alineado con `TicketsDailyReport.days`. */
+export interface TicketsDailyRow {
+  clientId: string;
+  clientName: string;
+  counts: number[];
+  total: number;
+}
+
+/** #76 R1.6 — matriz clientes × días, con los días en hora de Asunción. */
+export interface TicketsDailyReport {
+  from: string;
+  to: string;
+  days: string[];
+  rows: TicketsDailyRow[];
+  totals: number[];
+  grandTotal: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** #76 D9: tope del rango, para no armar una tabla de miles de columnas ni una consulta sin cota. */
+const TICKETS_DAILY_MAX_DAYS = 366;
 
 @Injectable()
 export class MetricsAggregator {
@@ -34,7 +75,8 @@ export class MetricsAggregator {
     };
   }
 
-  async getTimeDistribution(projectId: string, range: DateRange) {
+  /** #77 R3.3: `hours` es la condición de horas (alias `te`) que arma `ReportService.hoursSql`. */
+  async getTimeDistribution(projectId: string, hours: Prisma.Sql) {
     return this.prisma.$queryRaw<
       { user_id: string; user_name: string; task_title: string; total_minutes: bigint }[]
     >`
@@ -47,8 +89,7 @@ export class MetricsAggregator {
       JOIN tasks t ON te.task_id = t.id
       JOIN users u ON te.user_id = u.id
       WHERE t.project_id = ${projectId}
-        AND te.start_time >= ${range.startDate}
-        AND te.start_time <= ${range.endDate}
+        AND ${hours}
       GROUP BY te.user_id, u.name, t.title
       ORDER BY total_minutes DESC
     `;
@@ -118,6 +159,7 @@ export class ReportService {
 
   async getProductivity(orgId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    const hours = this.hoursSql(startDate, endDate);
 
     const productivity = await this.prisma.$queryRaw<
       {
@@ -143,8 +185,7 @@ export class ReportService {
         AND t.updated_at >= ${range.startDate}
         AND t.updated_at <= ${range.endDate}
       LEFT JOIN time_entries te ON t.id = te.task_id AND te.user_id = u.id
-        AND te.start_time >= ${range.startDate}
-        AND te.start_time <= ${range.endDate}
+        AND ${hours}
       WHERE om.organization_id = ${orgId}
       GROUP BY u.id, u.name
       ORDER BY tasks_completed DESC
@@ -164,6 +205,7 @@ export class ReportService {
 
   async getProfitability(orgId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    const hours = this.hoursSql(startDate, endDate);
 
     const profitability = await this.prisma.$queryRaw<
       {
@@ -179,8 +221,7 @@ export class ReportService {
       FROM projects p
       LEFT JOIN tasks t ON p.id = t.project_id
       LEFT JOIN time_entries te ON t.id = te.task_id
-        AND te.start_time >= ${range.startDate}
-        AND te.start_time <= ${range.endDate}
+        AND ${hours}
       WHERE p.organization_id = ${orgId}
       GROUP BY p.id, p.name
       ORDER BY total_hours DESC
@@ -198,45 +239,37 @@ export class ReportService {
 
   async getBurndown(projectId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    const { from, to } = this.buildDayRange(startDate, endDate);
 
-    const burndown = await this.prisma.$queryRaw<
-      { date: Date; remaining: bigint; completed: bigint }[]
-    >`
-      SELECT
-        d.date::date AS date,
-        (
-          SELECT COUNT(*)::bigint FROM tasks
-          WHERE project_id = ${projectId}
-            AND status != 'DONE'
-            AND status != 'CANCELLED'
-            AND created_at <= d.date
-        ) AS remaining,
-        (
-          SELECT COUNT(*)::bigint FROM tasks
-          WHERE project_id = ${projectId}
-            AND status = 'DONE'
-            AND updated_at <= d.date
-        ) AS completed
-      FROM generate_series(
-        ${range.startDate}::date,
-        ${range.endDate}::date,
-        '1 day'::interval
-      ) AS d(date)
-      ORDER BY d.date
-    `;
+    // #77 R3.2 / D5: los días y sus bordes salen de Node (business-time), no de la zona horaria de Postgres.
+    // Cada punto es la foto al empezar ese día de Paraguay, como antes con la medianoche UTC: un cierre de las
+    // 22:00 cuenta con los demás cierres de su día.
+    const tasks = await this.prisma.task.findMany({
+      where: { projectId },
+      select: { status: true, createdAt: true, updatedAt: true },
+    });
 
-    return {
-      chartData: burndown.map((row) => ({
-        date: row.date,
-        remaining: Number(row.remaining),
-        completed: Number(row.completed),
-      })),
-      period: range,
-    };
+    const chartData: { date: Date; remaining: number; completed: number }[] = [];
+    for (let day = from; day <= to; day = addDays(day, 1)) {
+      const dayStart = businessDayStart(day);
+      chartData.push({
+        date: dateOnly(day),
+        remaining: tasks.filter(
+          (t) => t.status !== 'DONE' && t.status !== 'CANCELLED' && t.createdAt <= dayStart,
+        ).length,
+        completed: tasks.filter((t) => t.status === 'DONE' && t.updatedAt <= dayStart).length,
+      });
+    }
+
+    return { chartData, period: range };
   }
 
   async getVelocity(projectId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    // #77 R1.1: las fechas de un sprint se eligen como fecha ('YYYY-MM-DD' → medianoche UTC) y van por la fecha
+    // misma, como hasta ahora. Con los bordes de las 00:00 de Paraguay (03:00Z) quedaría afuera el sprint que
+    // empieza el primer día del rango.
+    const days = this.buildDayRange(startDate, endDate);
 
     const velocity = await this.prisma.$queryRaw<
       {
@@ -258,8 +291,8 @@ export class ReportService {
       FROM sprints s
       LEFT JOIN tasks t ON s.id = t.sprint_id
       WHERE s.project_id = ${projectId}
-        AND s.start_date >= ${range.startDate}
-        AND s.end_date <= ${range.endDate}
+        AND s.start_date >= ${dateOnly(days.from)}
+        AND s.end_date <= ${dateOnly(days.to)}
       GROUP BY s.id, s.name, s.start_date
       ORDER BY s.start_date ASC
     `;
@@ -279,7 +312,7 @@ export class ReportService {
 
   async getTimeDistribution(projectId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
-    const distribution = await this.metrics.getTimeDistribution(projectId, range);
+    const distribution = await this.metrics.getTimeDistribution(projectId, this.hoursSql(startDate, endDate));
 
     return {
       entries: distribution.map((row) => ({
@@ -295,6 +328,10 @@ export class ReportService {
 
   async getPersonalSummary(userId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    const days = this.buildDayRange(startDate, endDate);
+    // #77 R3.4: "próximos" compara fechas (dueDate es la medianoche UTC del día elegido), de hoy en Paraguay a siete
+    // días después: la que vence hoy sigue adentro hasta que termina el día.
+    const today = businessTodayKey();
 
     const [tasksCompleted, totalTimeMinutes, activeTasks, upcomingDue] = await Promise.all([
       this.prisma.task.count({
@@ -307,8 +344,11 @@ export class ReportService {
       this.prisma.timeEntry.aggregate({
         where: {
           userId,
-          startTime: { gte: range.startDate },
-          endTime: { lte: range.endDate },
+          // #77 R3.3: por workedOn, o sin workedOn por el día de Paraguay de startTime; así entran las cargas
+          // manuales, que no tienen endTime. Con un ISO completo, como antes (R1.2).
+          ...(hasIsoParam(startDate, endDate)
+            ? { startTime: { gte: range.startDate }, endTime: { lte: range.endDate } }
+            : timeEntryDaysWhere(days.from, days.to)),
         },
         _sum: { duration: true },
       }),
@@ -322,10 +362,7 @@ export class ReportService {
         where: {
           assignments: { some: { userId } },
           status: { notIn: ['DONE', 'CANCELLED'] },
-          dueDate: {
-            gte: new Date(),
-            lte: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-          },
+          dueDate: dateOnlyRange(today, addDays(today, 7)),
         },
         select: { id: true, title: true, dueDate: true, priority: true, status: true },
         orderBy: { dueDate: 'asc' },
@@ -344,14 +381,44 @@ export class ReportService {
     };
   }
 
+  /**
+   * #77 R1 / R3.1 — rango de instantes: 'YYYY-MM-DD' es un día de Paraguay con el último día entero, y un ISO
+   * completo va tal cual (R1.2). Sin `startDate`, desde el 1° del mes de Paraguay; sin `endDate`, hasta ahora.
+   */
   private buildDateRange(startDate?: string, endDate?: string): DateRange {
     const now = new Date();
     return {
-      startDate: startDate
-        ? new Date(startDate)
-        : new Date(now.getFullYear(), now.getMonth(), 1),
-      endDate: endDate ? new Date(endDate) : now,
+      startDate: rangeStart(startDate || `${businessMonthKey(now)}-01`),
+      endDate: endDate ? rangeEnd(endDate) : now,
     };
+  }
+
+  /**
+   * #77 R1 — el mismo rango como días 'YYYY-MM-DD', para las fechas sin hora: 'YYYY-MM-DD' tal cual y un ISO por
+   * su fecha UTC (R1.2). Sin fechas, del 1° del mes de Paraguay a hoy de Paraguay.
+   */
+  private buildDayRange(startDate?: string, endDate?: string): { from: string; to: string } {
+    const now = new Date();
+    return {
+      from: startDate ? toDayKey(startDate) : `${businessMonthKey(now)}-01`,
+      to: endDate ? toDayKey(endDate) : businessTodayKey(now),
+    };
+  }
+
+  /**
+   * #77 R3.3 — la condición de horas del SQL crudo (alias `te`), con la regla de `timeEntryDaysWhere` y los bordes
+   * calculados en Node: una hora con `worked_on` cuenta por esa fecha, y una sin `worked_on`, por el día de Paraguay
+   * de su `start_time`. Con un ISO completo, como antes: `start_time` con esos instantes (R1.2).
+   */
+  private hoursSql(startDate?: string, endDate?: string): Prisma.Sql {
+    if (hasIsoParam(startDate, endDate)) {
+      const range = this.buildDateRange(startDate, endDate);
+      return Prisma.sql`te.start_time >= ${range.startDate} AND te.start_time <= ${range.endDate}`;
+    }
+    const { from, to } = this.buildDayRange(startDate, endDate);
+    const { gte, lte } = businessDayRange(from, to);
+    return Prisma.sql`(te.worked_on BETWEEN ${from}::date AND ${to}::date
+      OR (te.worked_on IS NULL AND te.start_time >= ${gte} AND te.start_time <= ${lte}))`;
   }
 
   /**
@@ -365,21 +432,10 @@ export class ReportService {
    * - performancePct: (onTimeTasks / completedTasks) * 100 (1 decimal). null si completedTasks=0.
    */
   async getTeamMonthly(orgId: string, month?: string) {
-    // Parsear mes en formato YYYY-MM (default: mes actual)
-    const now = new Date();
-    let year: number;
-    let monthIndex: number;
-    if (month && /^\d{4}-\d{2}$/.test(month)) {
-      const [y, m] = month.split('-').map(Number);
-      year = y;
-      monthIndex = m - 1;
-    } else {
-      year = now.getFullYear();
-      monthIndex = now.getMonth();
-    }
-    const monthStart = new Date(year, monthIndex, 1, 0, 0, 0, 0);
-    const monthEnd = new Date(year, monthIndex + 1, 0, 23, 59, 59, 999);
-    const monthLabel = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+    // Parsear mes en formato YYYY-MM (default: mes actual). #77 R3.1: el mes es el de Paraguay, de sus 00:00 del
+    // 1° al último milisegundo del último día.
+    const monthLabel = month && /^\d{4}-\d{2}$/.test(month) ? month : businessMonthKey(new Date());
+    const { gte: monthStart, lte: monthEnd } = businessMonthRange(monthLabel);
 
     // Miembros del equipo (excluir rol Cliente)
     const members = await this.prisma.organizationMember.findMany({
@@ -426,7 +482,8 @@ export class ReportService {
       where: {
         userId: { in: memberIds },
         status: 'CONFIRMED',
-        startTime: { gte: monthStart, lte: monthEnd },
+        // #77 R3.3: por workedOn, o sin workedOn por el día de Paraguay de startTime, del 1° al último día del mes.
+        ...timeEntryDaysWhere(businessDayKey(monthStart), businessDayKey(monthEnd)),
         task: { project: { organizationId: orgId } },
       },
       _sum: { duration: true },
@@ -489,5 +546,97 @@ export class ReportService {
     });
 
     return { month: monthLabel, items };
+  }
+
+  /**
+   * #76 — Tickets ingresados por día y por cliente, entre `from` y `to` (incluidos), en días de Asunción.
+   * Cuenta todo lo que entró a la organización: cualquier estado y categoría (R1.4, D8).
+   *
+   * D1/D2: se traen los tickets de una ventana UTC ancha y se agrupan en memoria con `businessDayKey`, así
+   * el corte no depende del huso de la base ni de aritmética de desfases.
+   */
+  async getTicketsDaily(orgId: string, from: string, to: string): Promise<TicketsDailyReport> {
+    const fromUtc = this.parseDay(from);
+    const toUtc = this.parseDay(to);
+    if (fromUtc > toUtc) {
+      throw new AppException('La fecha "Desde" no puede ser posterior a "Hasta"', 'INVALID_DATE_RANGE', 400, { from, to });
+    }
+    const dayCount = (toUtc - fromUtc) / DAY_MS + 1;
+    if (dayCount > TICKETS_DAILY_MAX_DAYS) {
+      throw new AppException(
+        `El rango no puede superar los ${TICKETS_DAILY_MAX_DAYS} días`,
+        'DATE_RANGE_TOO_LONG',
+        400,
+        { from, to, days: dayCount },
+      );
+    }
+
+    // Todos los días del rango, también los de cero. Son fechas de calendario sin hora: contarlas en UTC no las corre.
+    const days = Array.from({ length: dayCount }, (_, i) => new Date(fromUtc + i * DAY_MS).toISOString().slice(0, 10));
+    const dayIndex = new Map(days.map((day, i) => [day, i]));
+
+    // D2: [from − 1 día, to + 2 días) en UTC cubre el día de Asunción entero con cualquier desfase; el corte
+    // exacto lo hace businessDayKey.
+    const tickets = await this.prisma.ticket.findMany({
+      where: {
+        organizationId: orgId,
+        createdAt: { gte: new Date(fromUtc - DAY_MS), lt: new Date(toUtc + 2 * DAY_MS) },
+      },
+      select: { clientId: true, createdAt: true, client: { select: { name: true } } },
+    });
+
+    const totals = new Array<number>(dayCount).fill(0);
+    const rowsByClient = new Map<string, TicketsDailyRow>();
+    for (const ticket of tickets) {
+      const index = dayIndex.get(businessDayKey(ticket.createdAt));
+      if (index === undefined) continue; // cae en la ventana ancha, fuera del rango
+      let row = rowsByClient.get(ticket.clientId);
+      if (!row) {
+        row = {
+          clientId: ticket.clientId,
+          clientName: ticket.client.name,
+          counts: new Array<number>(dayCount).fill(0),
+          total: 0,
+        };
+        rowsByClient.set(ticket.clientId, row);
+      }
+      row.counts[index] += 1;
+      row.total += 1;
+      totals[index] += 1;
+    }
+
+    const rows = [...rowsByClient.values()].sort(
+      (a, b) => b.total - a.total || a.clientName.localeCompare(b.clientName, 'es'),
+    );
+    const grandTotal = totals.reduce((sum, count) => sum + count, 0);
+
+    return { from, to, days, rows, totals, grandTotal };
+  }
+
+  /**
+   * #76 R2 — la misma matriz en CSV, con el formato del export de tickets: coma, CRLF, BOM UTF-8 y
+   * `csvEscape`. Se arma sobre getTicketsDaily para que los números salgan de un solo lugar.
+   */
+  async exportTicketsDailyCsv(orgId: string, from: string, to: string): Promise<Buffer> {
+    const report = await this.getTicketsDaily(orgId, from, to);
+    const lines = [
+      ['Cliente', ...report.days, 'Total'],
+      ...report.rows.map((row) => [row.clientName, ...row.counts.map(String), String(row.total)]),
+      ['Total', ...report.totals.map(String), String(report.grandTotal)],
+    ].map((cols) => cols.map((value) => csvEscape(value)).join(','));
+
+    // CRLF entre filas para Excel en Windows, y BOM UTF-8 para que lea bien las tildes.
+    return Buffer.concat([Buffer.from('﻿', 'utf8'), Buffer.from(lines.join('\r\n'), 'utf8')]);
+  }
+
+  /** 'YYYY-MM-DD' → medianoche UTC de esa fecha de calendario. */
+  private parseDay(value: string): number {
+    const [year, month, day] = value.split('-').map(Number);
+    const utc = Date.UTC(year, month - 1, day);
+    // Date.UTC corre los desbordes (30/02 → 02/03): si la vuelta no da el mismo texto, la fecha no existe.
+    if (Number.isNaN(utc) || new Date(utc).toISOString().slice(0, 10) !== value) {
+      throw new AppException(`La fecha ${value} no existe`, 'INVALID_DATE', 400, { date: value });
+    }
+    return utc;
   }
 }

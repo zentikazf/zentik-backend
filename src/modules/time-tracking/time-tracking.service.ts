@@ -9,6 +9,39 @@ import { TimeReportFilterDto } from './dto/time-report-filter.dto';
 import { AppException } from '../../common/filters/app-exception';
 import { domainEvent } from '../../common/events/domain-event.helper';
 import { AuthenticatedUser } from '../../common/interfaces/request.interface';
+import { dateOnly, hasIsoParam, rangeEnd, rangeStart } from '../../common/utils/business-time';
+
+/**
+ * #77 R3.3 — horas de los días `fromKey`…`toKey` de Paraguay; sin uno de los dos, ese borde queda abierto. Una hora
+ * con `workedOn` cuenta por esa fecha, como en facturación. Una sin `workedOn` (las viejas, y las que entran por
+ * `POST /time-entries`) cuenta en el día de Paraguay de su `startTime` (decisión 1A del dueño). Los bordes salen de
+ * business-time, en Node.
+ */
+export function timeEntryDaysWhere(fromKey?: string, toKey?: string): Prisma.TimeEntryWhereInput {
+  return {
+    OR: [
+      { workedOn: { ...(fromKey && { gte: dateOnly(fromKey) }), ...(toKey && { lte: dateOnly(toKey) }) } },
+      {
+        workedOn: null,
+        startTime: { ...(fromKey && { gte: rangeStart(fromKey) }), ...(toKey && { lte: rangeEnd(toKey) }) },
+      },
+    ],
+  };
+}
+
+/**
+ * #77 R3.3 — filtro de horas para el `startDate`/`endDate` de un pedido: con días 'YYYY-MM-DD', `timeEntryDaysWhere`;
+ * con un ISO completo, como antes, `startTime` con esos instantes (R1.2); sin fechas, nada.
+ */
+export function timeEntryRangeWhere(startDate?: string, endDate?: string): Prisma.TimeEntryWhereInput {
+  if (!startDate && !endDate) return {};
+  if (hasIsoParam(startDate, endDate)) {
+    return {
+      startTime: { ...(startDate && { gte: new Date(startDate) }), ...(endDate && { lte: new Date(endDate) }) },
+    };
+  }
+  return timeEntryDaysWhere(startDate, endDate);
+}
 
 // ============================================
 // TimeEntryService — CRUD de entradas de tiempo
@@ -72,15 +105,8 @@ export class TimeEntryService {
   ) {
     const where: any = { userId, deletedAt: null }; // H4: excluir soft-deleted
 
-    if (filters?.startDate || filters?.endDate) {
-      where.startTime = {};
-      if (filters.startDate) {
-        where.startTime.gte = new Date(filters.startDate);
-      }
-      if (filters.endDate) {
-        where.startTime.lte = new Date(filters.endDate);
-      }
-    }
+    // #77 R3.3: por workedOn, o sin workedOn por el día de Paraguay de startTime; un ISO, como antes.
+    Object.assign(where, timeEntryRangeWhere(filters?.startDate, filters?.endDate));
 
     if (filters?.projectId) {
       where.task = { projectId: filters.projectId };
@@ -695,15 +721,8 @@ export class TimeReportService {
       deletedAt: null, // H4: excluir soft-deleted del reporte
     };
 
-    if (filters.startDate || filters.endDate) {
-      where.startTime = {};
-      if (filters.startDate) {
-        where.startTime.gte = new Date(filters.startDate);
-      }
-      if (filters.endDate) {
-        where.startTime.lte = new Date(filters.endDate);
-      }
-    }
+    // #77 R3.3: por workedOn, o sin workedOn por el día de Paraguay de startTime; un ISO, como antes.
+    Object.assign(where, timeEntryRangeWhere(filters.startDate, filters.endDate));
 
     const timeEntries = await this.prisma.timeEntry.findMany({
       where,
@@ -762,15 +781,8 @@ export class TimeReportService {
   async getUserReport(userId: string, filters: TimeReportFilterDto) {
     const where: any = { userId, deletedAt: null }; // H4: excluir soft-deleted del reporte
 
-    if (filters.startDate || filters.endDate) {
-      where.startTime = {};
-      if (filters.startDate) {
-        where.startTime.gte = new Date(filters.startDate);
-      }
-      if (filters.endDate) {
-        where.startTime.lte = new Date(filters.endDate);
-      }
-    }
+    // #77 R3.3: por workedOn, o sin workedOn por el día de Paraguay de startTime; un ISO, como antes.
+    Object.assign(where, timeEntryRangeWhere(filters.startDate, filters.endDate));
 
     if (filters.projectId) {
       where.task = { projectId: filters.projectId };

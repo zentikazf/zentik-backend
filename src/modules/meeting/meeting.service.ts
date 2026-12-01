@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../database/prisma.service';
 import { AppException } from '../../common/filters/app-exception';
 import { domainEvent } from '../../common/events/domain-event.helper';
+import { rangeEnd, rangeStart } from '../../common/utils/business-time';
 import { CreateMeetingDto, UpdateMeetingDto } from './dto';
 
 @Injectable()
@@ -56,10 +57,11 @@ export class MeetingService {
   async findByProject(projectId: string, startDate?: string, endDate?: string) {
     const where: any = { projectId };
 
+    // #77 R1 / R3.1: 'YYYY-MM-DD' es un día de Paraguay con el último día entero; un ISO va tal cual (R1.2).
     if (startDate || endDate) {
       where.date = {};
-      if (startDate) where.date.gte = new Date(startDate);
-      if (endDate) where.date.lte = new Date(endDate);
+      if (startDate) where.date.gte = rangeStart(startDate);
+      if (endDate) where.date.lte = rangeEnd(endDate);
     }
 
     return this.prisma.meeting.findMany({

@@ -28,6 +28,7 @@ import { ListTicketsQueryDto } from './dto/list-tickets-query.dto';
 import { CreateCategoryConfigDto, UpdateCategoryConfigDto } from './dto/create-category-config.dto';
 import { UpsertSlaConfigDto } from './dto/upsert-sla-config.dto';
 import { UpsertBusinessHoursDto } from './dto/upsert-business-hours.dto';
+import { businessTodayKey } from '../../common/utils/business-time';
 
 @ApiTags('Tickets')
 @ApiBearerAuth()
@@ -81,7 +82,8 @@ export class TicketController {
     @Res({ passthrough: false }) res: Response,
   ): Promise<void> {
     const buffer = await this.ticketService.exportTicketsCsv(orgId, query);
-    const filename = `tickets-${new Date().toISOString().slice(0, 10)}.csv`;
+    // #77 R4.1: la fecha de hoy en Paraguay; la UTC ya es mañana desde las 21:00.
+    const filename = `tickets-${businessTodayKey()}.csv`;
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', buffer.length.toString());

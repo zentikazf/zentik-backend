@@ -3,14 +3,17 @@ import {
   Get,
   Param,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AuthGuard, PermissionsGuard } from '../auth/guards';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Permissions } from '../../common/decorators/permissions.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/request.interface';
 import { ReportService } from './report.service';
+import { TicketsDailyQueryDto } from './dto/tickets-daily-query.dto';
 
 @ApiTags('Reports')
 @ApiBearerAuth()
@@ -113,5 +116,37 @@ export class ReportController {
     @Query('month') month?: string,
   ) {
     return this.reportService.getTeamMonthly(orgId, month);
+  }
+
+  /**
+   * #76 — Tickets ingresados por día y por cliente. `manage:projects` de método: el `read:projects` de la
+   * clase lo tienen los usuarios del portal, y el permiso del método reemplaza al de la clase.
+   */
+  @Get('organizations/:orgId/reports/tickets-daily')
+  @Permissions('manage:projects')
+  @ApiOperation({ summary: 'Tickets ingresados por día y por cliente (días de Asunción, máx. 366)' })
+  async getTicketsDaily(
+    @Param('orgId') orgId: string,
+    @Query() query: TicketsDailyQueryDto,
+  ) {
+    return this.reportService.getTicketsDaily(orgId, query.from, query.to);
+  }
+
+  /** #76 R2 — la misma matriz en CSV, con el mismo permiso y la misma validación. */
+  @Get('organizations/:orgId/reports/tickets-daily/export')
+  @Permissions('manage:projects')
+  @ApiOperation({ summary: 'Exportar los tickets ingresados por día y por cliente como CSV (UTF-8 BOM)' })
+  async exportTicketsDailyCsv(
+    @Param('orgId') orgId: string,
+    @Query() query: TicketsDailyQueryDto,
+    @Res({ passthrough: false }) res: Response,
+  ): Promise<void> {
+    const buffer = await this.reportService.exportTicketsDailyCsv(orgId, query.from, query.to);
+    // from y to ya pasaron el @Matches YYYY-MM-DD del DTO: no pueden romper el header.
+    const filename = `tickets-por-dia_${query.from}_${query.to}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', buffer.length.toString());
+    res.send(buffer);
   }
 }

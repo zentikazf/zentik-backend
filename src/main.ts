@@ -14,6 +14,7 @@ import { TransformInterceptor, LoggingInterceptor, TimeoutInterceptor } from './
 import { AppConfigService } from './config/app.config';
 import { TRUST_PROXY_HOPS } from './common/throttler/throttler.config';
 import { WinstonLoggerService } from './infrastructure/observability';
+import { assertBusinessTimezone } from './common/utils/business-time';
 
 async function bootstrap() {
   const env = validateEnv();
@@ -111,6 +112,9 @@ async function bootstrap() {
   if (configService.isDevelopment) {
     logger.log(`Swagger: http://localhost:${configService.port}/api/docs`);
   }
+  // #76 R6.3: la prueba de que la tzdata de Node da UTC−3 para Paraguay queda en los logs de cada deploy.
+  // Si no da, avisa con un error y no corta el arranque.
+  assertBusinessTimezone(logger);
 }
 
 process.on('uncaughtException', (err) => {

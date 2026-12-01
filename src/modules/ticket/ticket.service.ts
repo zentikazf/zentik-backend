@@ -29,9 +29,19 @@ import {
 } from '../task/task-hours-guard.service';
 import { TicketClassificationGuardService } from './ticket-classification-guard.service';
 import { SlaResolverService } from '../sla/sla-resolver.service';
+import {
+  businessDateTime,
+  businessDayRange,
+  businessTodayKey,
+  rangeEnd,
+  rangeStart,
+} from '../../common/utils/business-time';
 
 /**
  * Generates a sequential ticket number per org: YYYYMMDD-NNN
+ *
+ * #77 R2: el día y el conteo son los de Paraguay, no los del servidor (UTC): un ticket de las 22:30 lleva la
+ * fecha de hoy. La noche del cambio, si el código viejo ya emitió el número, el sondeo toma el siguiente libre.
  */
 export async function generateTicketNumber(
   tx: {
@@ -42,15 +52,13 @@ export async function generateTicketNumber(
   },
   organizationId: string,
 ): Promise<string> {
-  const now = new Date();
-  const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const endOfDay = new Date(startOfDay.getTime() + 86400000);
+  const today = businessTodayKey();
+  const dateStr = today.replace(/-/g, '');
 
   const countToday = await tx.ticket.count({
     where: {
       organizationId,
-      createdAt: { gte: startOfDay, lt: endOfDay },
+      createdAt: businessDayRange(today, today),
     },
   });
 
@@ -74,7 +82,7 @@ export async function generateTicketNumber(
  * lo envolvemos en comillas dobles y duplicamos las comillas internas.
  * Valores vacios o sin caracteres especiales se devuelven tal cual.
  */
-function csvEscape(value: string): string {
+export function csvEscape(value: string): string {
   if (value === '' || value === null || value === undefined) return '';
   const needsQuoting = /[",\r\n]/.test(value);
   if (!needsQuoting) return value;
@@ -439,10 +447,11 @@ export class TicketService {
       ...(query.category && query.category.length > 0 && {
         category: { in: query.category },
       }),
+      // #77 R1 / R3.1: 'YYYY-MM-DD' son días de Paraguay con el último entero; un ISO va tal cual (R1.2).
       ...((query.resolvedFrom || query.resolvedTo) && {
         resolvedAt: {
-          ...(query.resolvedFrom && { gte: new Date(query.resolvedFrom) }),
-          ...(query.resolvedTo && { lte: new Date(query.resolvedTo) }),
+          ...(query.resolvedFrom && { gte: rangeStart(query.resolvedFrom) }),
+          ...(query.resolvedTo && { lte: rangeEnd(query.resolvedTo) }),
         },
       }),
     };
@@ -595,9 +604,10 @@ export class TicketService {
         t.category ?? '',
         t.criticality ?? '',
         t.status ?? '',
-        t.createdAt ? t.createdAt.toISOString() : '',
-        t.firstResponseAt ? t.firstResponseAt.toISOString() : '',
-        t.resolvedAt ? t.resolvedAt.toISOString() : '',
+        // #77 R4.1: en hora de Paraguay, 'YYYY-MM-DD HH:mm' (antes, ISO en UTC).
+        t.createdAt ? businessDateTime(t.createdAt) : '',
+        t.firstResponseAt ? businessDateTime(t.firstResponseAt) : '',
+        t.resolvedAt ? businessDateTime(t.resolvedAt) : '',
         responseOvershoot,
         resolutionOvershoot,
         t.closeReason ?? '',
