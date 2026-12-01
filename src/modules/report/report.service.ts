@@ -1,11 +1,37 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma } from '@prisma/client';
+import { AppException } from '../../common/filters/app-exception';
+import { businessDayKey } from '../../common/utils/business-time';
+import { csvEscape } from '../ticket/ticket.service';
 
 export interface DateRange {
   startDate: Date;
   endDate: Date;
 }
+
+/** #76 — una fila por cliente; `counts` va alineado con `TicketsDailyReport.days`. */
+export interface TicketsDailyRow {
+  clientId: string;
+  clientName: string;
+  counts: number[];
+  total: number;
+}
+
+/** #76 R1.6 — matriz clientes × días, con los días en hora de Asunción. */
+export interface TicketsDailyReport {
+  from: string;
+  to: string;
+  days: string[];
+  rows: TicketsDailyRow[];
+  totals: number[];
+  grandTotal: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** #76 D9: tope del rango, para no armar una tabla de miles de columnas ni una consulta sin cota. */
+const TICKETS_DAILY_MAX_DAYS = 366;
 
 @Injectable()
 export class MetricsAggregator {
@@ -489,5 +515,97 @@ export class ReportService {
     });
 
     return { month: monthLabel, items };
+  }
+
+  /**
+   * #76 — Tickets ingresados por día y por cliente, entre `from` y `to` (incluidos), en días de Asunción.
+   * Cuenta todo lo que entró a la organización: cualquier estado y categoría (R1.4, D8).
+   *
+   * D1/D2: se traen los tickets de una ventana UTC ancha y se agrupan en memoria con `businessDayKey`, así
+   * el corte no depende del huso de la base ni de aritmética de desfases.
+   */
+  async getTicketsDaily(orgId: string, from: string, to: string): Promise<TicketsDailyReport> {
+    const fromUtc = this.parseDay(from);
+    const toUtc = this.parseDay(to);
+    if (fromUtc > toUtc) {
+      throw new AppException('La fecha "Desde" no puede ser posterior a "Hasta"', 'INVALID_DATE_RANGE', 400, { from, to });
+    }
+    const dayCount = (toUtc - fromUtc) / DAY_MS + 1;
+    if (dayCount > TICKETS_DAILY_MAX_DAYS) {
+      throw new AppException(
+        `El rango no puede superar los ${TICKETS_DAILY_MAX_DAYS} días`,
+        'DATE_RANGE_TOO_LONG',
+        400,
+        { from, to, days: dayCount },
+      );
+    }
+
+    // Todos los días del rango, también los de cero. Son fechas de calendario sin hora: contarlas en UTC no las corre.
+    const days = Array.from({ length: dayCount }, (_, i) => new Date(fromUtc + i * DAY_MS).toISOString().slice(0, 10));
+    const dayIndex = new Map(days.map((day, i) => [day, i]));
+
+    // D2: [from − 1 día, to + 2 días) en UTC cubre el día de Asunción entero con cualquier desfase; el corte
+    // exacto lo hace businessDayKey.
+    const tickets = await this.prisma.ticket.findMany({
+      where: {
+        organizationId: orgId,
+        createdAt: { gte: new Date(fromUtc - DAY_MS), lt: new Date(toUtc + 2 * DAY_MS) },
+      },
+      select: { clientId: true, createdAt: true, client: { select: { name: true } } },
+    });
+
+    const totals = new Array<number>(dayCount).fill(0);
+    const rowsByClient = new Map<string, TicketsDailyRow>();
+    for (const ticket of tickets) {
+      const index = dayIndex.get(businessDayKey(ticket.createdAt));
+      if (index === undefined) continue; // cae en la ventana ancha, fuera del rango
+      let row = rowsByClient.get(ticket.clientId);
+      if (!row) {
+        row = {
+          clientId: ticket.clientId,
+          clientName: ticket.client.name,
+          counts: new Array<number>(dayCount).fill(0),
+          total: 0,
+        };
+        rowsByClient.set(ticket.clientId, row);
+      }
+      row.counts[index] += 1;
+      row.total += 1;
+      totals[index] += 1;
+    }
+
+    const rows = [...rowsByClient.values()].sort(
+      (a, b) => b.total - a.total || a.clientName.localeCompare(b.clientName, 'es'),
+    );
+    const grandTotal = totals.reduce((sum, count) => sum + count, 0);
+
+    return { from, to, days, rows, totals, grandTotal };
+  }
+
+  /**
+   * #76 R2 — la misma matriz en CSV, con el formato del export de tickets: coma, CRLF, BOM UTF-8 y
+   * `csvEscape`. Se arma sobre getTicketsDaily para que los números salgan de un solo lugar.
+   */
+  async exportTicketsDailyCsv(orgId: string, from: string, to: string): Promise<Buffer> {
+    const report = await this.getTicketsDaily(orgId, from, to);
+    const lines = [
+      ['Cliente', ...report.days, 'Total'],
+      ...report.rows.map((row) => [row.clientName, ...row.counts.map(String), String(row.total)]),
+      ['Total', ...report.totals.map(String), String(report.grandTotal)],
+    ].map((cols) => cols.map((value) => csvEscape(value)).join(','));
+
+    // CRLF entre filas para Excel en Windows, y BOM UTF-8 para que lea bien las tildes.
+    return Buffer.concat([Buffer.from('﻿', 'utf8'), Buffer.from(lines.join('\r\n'), 'utf8')]);
+  }
+
+  /** 'YYYY-MM-DD' → medianoche UTC de esa fecha de calendario. */
+  private parseDay(value: string): number {
+    const [year, month, day] = value.split('-').map(Number);
+    const utc = Date.UTC(year, month - 1, day);
+    // Date.UTC corre los desbordes (30/02 → 02/03): si la vuelta no da el mismo texto, la fecha no existe.
+    if (Number.isNaN(utc) || new Date(utc).toISOString().slice(0, 10) !== value) {
+      throw new AppException(`La fecha ${value} no existe`, 'INVALID_DATE', 400, { date: value });
+    }
+    return utc;
   }
 }

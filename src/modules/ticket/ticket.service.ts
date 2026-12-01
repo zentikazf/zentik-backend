@@ -74,7 +74,7 @@ export async function generateTicketNumber(
  * lo envolvemos en comillas dobles y duplicamos las comillas internas.
  * Valores vacios o sin caracteres especiales se devuelven tal cual.
  */
-function csvEscape(value: string): string {
+export function csvEscape(value: string): string {
   if (value === '' || value === null || value === undefined) return '';
   const needsQuoting = /[",\r\n]/.test(value);
   if (!needsQuoting) return value;
