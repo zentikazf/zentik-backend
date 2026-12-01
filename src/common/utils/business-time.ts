@@ -27,6 +27,24 @@ export function businessDayKey(instant: Date): string {
   return `${p.year}-${p.month}-${p.day}`;
 }
 
+// `hourCycle: 'h23'` evita el "24" que algunos motores dan a la medianoche.
+const DATE_TIME_FORMAT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: BUSINESS_TZ,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** #77 R4.1 — instante → 'YYYY-MM-DD HH:mm' en hora de Paraguay. */
+export function businessDateTime(instant: Date): string {
+  const p: Record<string, string> = {};
+  for (const { type, value } of DATE_TIME_FORMAT.formatToParts(instant)) p[type] = value;
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+
 // ─── #77: días, meses y rangos ────────────────────────────────────────────────────────────────────
 //
 // Hay dos tipos de fecha, y no se comparan igual (R0.3, D2):

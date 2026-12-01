@@ -30,6 +30,7 @@ import {
 import { TicketClassificationGuardService } from './ticket-classification-guard.service';
 import { SlaResolverService } from '../sla/sla-resolver.service';
 import {
+  businessDateTime,
   businessDayRange,
   businessTodayKey,
   rangeEnd,
@@ -603,9 +604,10 @@ export class TicketService {
         t.category ?? '',
         t.criticality ?? '',
         t.status ?? '',
-        t.createdAt ? t.createdAt.toISOString() : '',
-        t.firstResponseAt ? t.firstResponseAt.toISOString() : '',
-        t.resolvedAt ? t.resolvedAt.toISOString() : '',
+        // #77 R4.1: en hora de Paraguay, 'YYYY-MM-DD HH:mm' (antes, ISO en UTC).
+        t.createdAt ? businessDateTime(t.createdAt) : '',
+        t.firstResponseAt ? businessDateTime(t.firstResponseAt) : '',
+        t.resolvedAt ? businessDateTime(t.resolvedAt) : '',
         responseOvershoot,
         resolutionOvershoot,
         t.closeReason ?? '',

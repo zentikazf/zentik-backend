@@ -3,8 +3,15 @@
  * All templates return raw HTML strings — no external dependencies.
  */
 
+import { businessTodayKey } from '../../common/utils/business-time';
+
 const BRAND_COLOR = '#6366f1';
 const BRAND_BG = '#f8fafc';
+
+/** #77 R4.2: el año del pie es el de Paraguay; el del servidor (UTC) cambia el 31/12 a las 21:00. */
+function footerYear(): string {
+  return businessTodayKey().slice(0, 4);
+}
 
 function layout(content: string): string {
   return `
@@ -20,7 +27,7 @@ function layout(content: string): string {
 </td></tr>
 <tr><td style="padding:32px 40px">${content}</td></tr>
 <tr><td style="padding:24px 40px;text-align:center;border-top:1px solid #e2e8f0;color:#94a3b8;font-size:12px">
-  &copy; ${new Date().getFullYear()} Zentikk. Todos los derechos reservados.
+  &copy; ${footerYear()} Zentikk. Todos los derechos reservados.
 </td></tr>
 </table>
 </td></tr>
@@ -329,7 +336,7 @@ export function clientNotificationEmail(params: {
   </p>
   <p style="color:#94a3b8;font-size:11px;margin:0;line-height:1.6">
     <a href="${escapeHtml(params.preferencesUrl)}" style="color:${BRAND_COLOR};text-decoration:none">Administrar notificaciones</a>
-    &middot; &copy; ${new Date().getFullYear()} ${orgName}
+    &middot; &copy; ${footerYear()} ${orgName}
   </p>
 </td></tr>
 
