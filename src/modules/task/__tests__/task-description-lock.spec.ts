@@ -65,6 +65,8 @@ describe('TaskService.updateTask — descripción de una tarea de ticket (#75)',
   it.each<[string, UpdateTaskDto]>([
     ['sólo la descripción', { description: 'Texto editado por el equipo' }],
     ['la descripción junto con el título', { title: 'Título nuevo', description: 'Texto editado por el equipo' }],
+    ["vaciarla con ''", { description: '' }],
+    ['vaciarla con null', { description: null } as unknown as UpdateTaskDto],
   ])(
     'R1.1 / R4.1.1 — tarea con ticket + descripción distinta (%s) → 409 TASK_DESCRIPTION_LOCKED, sin transacción ni update',
     async (_caso, dto) => {
