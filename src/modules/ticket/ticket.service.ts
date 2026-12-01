@@ -29,9 +29,13 @@ import {
 } from '../task/task-hours-guard.service';
 import { TicketClassificationGuardService } from './ticket-classification-guard.service';
 import { SlaResolverService } from '../sla/sla-resolver.service';
+import { businessDayRange, businessTodayKey } from '../../common/utils/business-time';
 
 /**
  * Generates a sequential ticket number per org: YYYYMMDD-NNN
+ *
+ * #77 R2: el día y el conteo son los de Paraguay, no los del servidor (UTC): un ticket de las 22:30 lleva la
+ * fecha de hoy. La noche del cambio, si el código viejo ya emitió el número, el sondeo toma el siguiente libre.
  */
 export async function generateTicketNumber(
   tx: {
@@ -42,15 +46,13 @@ export async function generateTicketNumber(
   },
   organizationId: string,
 ): Promise<string> {
-  const now = new Date();
-  const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const endOfDay = new Date(startOfDay.getTime() + 86400000);
+  const today = businessTodayKey();
+  const dateStr = today.replace(/-/g, '');
 
   const countToday = await tx.ticket.count({
     where: {
       organizationId,
-      createdAt: { gte: startOfDay, lt: endOfDay },
+      createdAt: businessDayRange(today, today),
     },
   });
 
