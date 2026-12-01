@@ -442,6 +442,24 @@ export class TaskService {
       throw new TaskNotFoundException(taskId);
     }
 
+    // #75: la descripción de una tarea creada desde un ticket es lo que escribió el cliente.
+    // Antes de cualquier escritura (un 409 no guarda nada del PATCH) y sólo si la descripción
+    // cambia, con null/undefined como '': los demás PATCH no suman la query del ticket.
+    if (dto.description !== undefined && (dto.description ?? '') !== (task.description ?? '')) {
+      const linkedTicket = await this.prisma.ticket.findUnique({
+        where: { taskId },
+        select: { id: true },
+      });
+      if (linkedTicket) {
+        throw new AppException(
+          'La descripción de una tarea creada desde un ticket no se puede editar. Para agregar contexto usá los comentarios internos o el chat con el cliente.',
+          'TASK_DESCRIPTION_LOCKED',
+          409,
+          { taskId },
+        );
+      }
+    }
+
     // Validate SUPPORT hours availability when estimatedHours changes
     if (dto.estimatedHours !== undefined && (task as any).type === 'SUPPORT') {
       await this.assertSupportHoursAvailable(task.projectId, dto.estimatedHours, taskId);
