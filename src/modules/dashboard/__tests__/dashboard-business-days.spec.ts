@@ -97,6 +97,61 @@ describe('DashboardService — días de Paraguay (#77 R3.1)', () => {
       expect(result.period).toEqual({ startDate: JULY_15.gte, endDate: JULY_15.lte });
     });
 
+    describe('horas por día de Paraguay (R3.3)', () => {
+      /** El 15/07 para las horas: workedOn del 15, o sin workedOn por el día de Paraguay de su startTime. */
+      const JULY_15_HOURS = {
+        OR: [
+          { workedOn: { gte: new Date('2026-07-15T00:00:00.000Z'), lte: new Date('2026-07-15T00:00:00.000Z') } },
+          { workedOn: null, startTime: JULY_15 },
+        ],
+      };
+
+      function hoursWhere() {
+        return prisma.timeEntry.findMany.mock.calls[0][0]?.where;
+      }
+
+      it('R3.3 — las horas de un día cuentan por workedOn, o sin workedOn por el día de Paraguay de su startTime', async () => {
+        await service.getManagerialDashboard(ORG_ID, { startDate: '2026-07-15', endDate: '2026-07-15' });
+
+        expect(hoursWhere()).toMatchObject(JULY_15_HOURS);
+        expect(hoursWhere()?.startTime).toBeUndefined();
+      });
+
+      it('R1.2 — con un ISO completo, como antes: startTime con esos instantes', async () => {
+        await service.getManagerialDashboard(ORG_ID, {
+          startDate: '2026-07-15T00:00:00.000Z',
+          endDate: '2026-07-15T23:59:59.999Z',
+        });
+
+        expect(hoursWhere()?.startTime).toEqual({
+          gte: new Date('2026-07-15T00:00:00.000Z'),
+          lte: new Date('2026-07-15T23:59:59.999Z'),
+        });
+        expect(hoursWhere()?.OR).toBeUndefined();
+      });
+
+      it('sin fechas no filtra las horas por fecha, como antes', async () => {
+        await service.getManagerialDashboard(ORG_ID, {});
+
+        expect(hoursWhere()?.startTime).toBeUndefined();
+        expect(hoursWhere()?.OR).toBeUndefined();
+      });
+
+      it('R3.3 / R9.1.4 — los minutos del mes de cumplimiento son las horas de julio por workedOn, o por el día de Paraguay de su startTime', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-08-01T01:30:00Z')); // 31/07 22:30 en Paraguay
+
+        await service.getManagerialDashboard(ORG_ID, {});
+
+        expect(prisma.timeEntry.groupBy.mock.calls[0][0]?.where).toMatchObject({
+          OR: [
+            { workedOn: { gte: new Date('2026-07-01T00:00:00.000Z'), lte: new Date('2026-07-31T00:00:00.000Z') } },
+            { workedOn: null, startTime: JULY },
+          ],
+        });
+        expect(prisma.timeEntry.groupBy.mock.calls[0][0]?.where?.startTime).toBeUndefined();
+      });
+    });
+
     it('R3.4 / R9.1.6 — una tarea que vence hoy no está vencida a las 22:00 de Paraguay; la que venció ayer, sí', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-07-16T01:00:00Z')); // 15/07 22:00 en Paraguay
 

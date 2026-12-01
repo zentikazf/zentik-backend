@@ -91,6 +91,11 @@ export function lastDayOfMonth(monthKey: string): string {
   return utcDayKey(Date.UTC(year, month, 0)); // el día 0 del mes siguiente
 }
 
+/** R1.2 — ¿el pedido trae algún ISO completo (con hora) en vez de días 'YYYY-MM-DD'? */
+export function hasIsoParam(...params: Array<string | undefined>): boolean {
+  return params.some((param) => !!param && !DAY_KEY.test(param));
+}
+
 /** R1.2 — día de un parámetro para una fecha sin hora: 'YYYY-MM-DD' tal cual; un ISO completo, su fecha UTC. */
 export function toDayKey(param: string): string {
   return DAY_KEY.test(param) ? param : utcDayKey(Date.parse(param));

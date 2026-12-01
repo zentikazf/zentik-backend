@@ -1,4 +1,5 @@
 import { mockDeep, DeepMockProxy } from 'jest-mock-extended';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 import { MetricsAggregator, ReportService } from '../report.service';
 
@@ -152,6 +153,108 @@ describe('ReportService — días de Paraguay (#77 R3.1, R3.2)', () => {
         new Date('2026-07-01T00:00:00.000Z'),
         new Date('2026-07-02T00:00:00.000Z'),
       ]);
+    });
+  });
+
+  describe('horas por día de Paraguay (R3.3)', () => {
+    /** Julio para las horas: por workedOn del 1 al 31, o sin workedOn por el día de Paraguay de su startTime. */
+    const JULY_HOURS = {
+      OR: [
+        { workedOn: { gte: new Date('2026-07-01T00:00:00.000Z'), lte: new Date('2026-07-31T00:00:00.000Z') } },
+        { workedOn: null, startTime: JULY },
+      ],
+    };
+    const ISO = { from: '2026-07-01T00:00:00.000Z', to: '2026-07-31T23:59:59.999Z' };
+
+    /** El `$queryRaw` número `call` como lo arma Prisma: el texto con `?` (espacios normalizados) y sus valores. */
+    function rawQuery(call: number): { sql: string; values: unknown[] } {
+      const [strings, ...values] = prisma.$queryRaw.mock.calls[call];
+      const query = Prisma.sql(strings as readonly string[], ...values);
+      return { sql: query.sql.replace(/\s+/g, ' '), values: query.values };
+    }
+
+    const DAY_HOURS_SQL =
+      'te.worked_on BETWEEN ?::date AND ?::date OR (te.worked_on IS NULL AND te.start_time >= ? AND te.start_time <= ?)';
+
+    it.each([
+      ['productividad', (s: ReportService) => s.getProductivity(ORG_ID, '2026-07-01', '2026-07-31')],
+      ['rentabilidad', (s: ReportService) => s.getProfitability(ORG_ID, '2026-07-01', '2026-07-31')],
+      ['distribución de tiempo', (s: ReportService) => s.getTimeDistribution(PROJECT_ID, '2026-07-01', '2026-07-31')],
+    ])(
+      'R3.3 / R9.1.4 — %s: cada hora por su workedOn, o sin workedOn por el día de Paraguay de su start_time',
+      async (_name, run) => {
+        await run(service);
+
+        const query = rawQuery(0);
+        expect(query.sql).toContain(DAY_HOURS_SQL);
+        expect(query.values).toEqual(expect.arrayContaining(['2026-07-01', '2026-07-31', JULY.gte, JULY.lte]));
+      },
+    );
+
+    it.each([
+      ['productividad', (s: ReportService) => s.getProductivity(ORG_ID, ISO.from, ISO.to)],
+      ['rentabilidad', (s: ReportService) => s.getProfitability(ORG_ID, ISO.from, ISO.to)],
+      ['distribución de tiempo', (s: ReportService) => s.getTimeDistribution(PROJECT_ID, ISO.from, ISO.to)],
+    ])('R1.2 — %s con un ISO completo, como antes: start_time con esos instantes', async (_name, run) => {
+      await run(service);
+
+      const query = rawQuery(0);
+      expect(query.sql).toContain('te.start_time >= ? AND te.start_time <= ?');
+      expect(query.sql).not.toContain('worked_on');
+      expect(query.values).toEqual(expect.arrayContaining([new Date(ISO.from), new Date(ISO.to)]));
+    });
+
+    describe('resumen personal', () => {
+      beforeEach(() => {
+        prisma.task.count.mockResolvedValue(0 as never);
+        prisma.timeEntry.aggregate.mockResolvedValue({ _sum: { duration: 0 } } as never);
+        prisma.task.findMany.mockResolvedValue([] as never);
+      });
+
+      function hoursWhere() {
+        return prisma.timeEntry.aggregate.mock.calls[0][0]?.where;
+      }
+
+      it('R3.3 — del 01/07 al 31/07 suma las cargas manuales, que antes quedaban afuera por endTime', async () => {
+        await service.getPersonalSummary('user-1', '2026-07-01', '2026-07-31');
+
+        expect(hoursWhere()).toEqual({ userId: 'user-1', ...JULY_HOURS });
+      });
+
+      it('R3.3 — sin fechas va del 1° del mes de Paraguay a hoy: el 31/07 a las 22:30 es julio entero', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-08-01T01:30:00Z'));
+
+        await service.getPersonalSummary('user-1');
+
+        expect(hoursWhere()).toEqual({ userId: 'user-1', ...JULY_HOURS });
+      });
+
+      it('R1.2 — con un ISO completo, como antes: startTime desde y endTime hasta', async () => {
+        await service.getPersonalSummary('user-1', ISO.from, ISO.to);
+
+        expect(hoursWhere()).toEqual({
+          userId: 'user-1',
+          startTime: { gte: new Date(ISO.from) },
+          endTime: { lte: new Date(ISO.to) },
+        });
+      });
+    });
+
+    it('R3.3 — team-monthly suma las horas confirmadas de julio por workedOn, o por el día de Paraguay de su startTime', async () => {
+      prisma.organizationMember.findMany.mockResolvedValue([
+        { user: { id: 'user-1', name: 'Ana', image: null }, role: { name: 'Developer' } },
+      ] as never);
+      prisma.taskAssignment.findMany.mockResolvedValue([] as never);
+      prisma.timeEntry.groupBy.mockResolvedValue([] as never);
+
+      await service.getTeamMonthly(ORG_ID, '2026-07');
+
+      expect(prisma.timeEntry.groupBy.mock.calls[0][0]?.where).toEqual({
+        userId: { in: ['user-1'] },
+        status: 'CONFIRMED',
+        task: { project: { organizationId: ORG_ID } },
+        ...JULY_HOURS,
+      });
     });
   });
 

@@ -3,7 +3,9 @@ import { PrismaService } from '../../database/prisma.service';
 import { DashboardFilterDto } from './dto';
 import { Prisma } from '@prisma/client';
 import { TicketService } from '../ticket/ticket.service';
+import { timeEntryDaysWhere, timeEntryRangeWhere } from '../time-tracking/time-tracking.service';
 import {
+  businessDayKey,
   businessMonthKey,
   businessMonthRange,
   businessTodayKey,
@@ -129,7 +131,7 @@ export class DashboardService {
       this.getPendingTasks(orgId, dateRange, clientId, memberId),
       this.getCompletedTasks(orgId, dateRange, clientId, memberId),
       this.getTeamMembers(orgId, dateRange, monthRange, clientId, memberId),
-      this.getHours(orgId, dateRange, clientId, memberId),
+      this.getHours(orgId, timeEntryRangeWhere(startDate, endDate), clientId, memberId),
       this.getOverdueTasks(orgId, clientId, memberId),
       this.ticketService.getOpenTicketsCount(orgId),
     ]);
@@ -350,7 +352,8 @@ export class DashboardService {
         by: ['userId'],
         where: {
           userId: { in: memberIds },
-          startTime: { gte: monthRange.start, lte: monthRange.end },
+          // #77 R3.3: por workedOn, o sin workedOn por el dia de Paraguay de startTime, del 1° al ultimo dia del mes.
+          ...timeEntryDaysWhere(businessDayKey(monthRange.start), businessDayKey(monthRange.end)),
           task: { project: { organizationId: orgId } },
         },
         _sum: { duration: true },
@@ -439,9 +442,13 @@ export class DashboardService {
     return { count: tasks.length, items: tasks };
   }
 
+  /**
+   * #77 R3.3: `hours` es el filtro de horas del rango (`timeEntryRangeWhere`): por workedOn, o sin workedOn por el
+   * dia de Paraguay de startTime; con un ISO completo, startTime como antes; sin fechas, todas.
+   */
   private async getHours(
     orgId: string,
-    dateRange: { start?: Date; end?: Date },
+    hours: Prisma.TimeEntryWhereInput,
     clientId?: string,
     memberId?: string,
   ) {
@@ -457,12 +464,7 @@ export class DashboardService {
     const timeEntries = await this.prisma.timeEntry.findMany({
       where: {
         task: taskFilter,
-        ...((dateRange.start || dateRange.end) && {
-          startTime: {
-            ...(dateRange.start && { gte: dateRange.start }),
-            ...(dateRange.end && { lte: dateRange.end }),
-          },
-        }),
+        ...hours,
       },
       include: {
         task: {

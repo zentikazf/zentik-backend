@@ -5,17 +5,20 @@ import { AppException } from '../../common/filters/app-exception';
 import {
   addDays,
   businessDayKey,
+  businessDayRange,
   businessDayStart,
   businessMonthKey,
   businessMonthRange,
   businessTodayKey,
   dateOnly,
   dateOnlyRange,
+  hasIsoParam,
   rangeEnd,
   rangeStart,
   toDayKey,
 } from '../../common/utils/business-time';
 import { csvEscape } from '../ticket/ticket.service';
+import { timeEntryDaysWhere } from '../time-tracking/time-tracking.service';
 
 export interface DateRange {
   startDate: Date;
@@ -72,7 +75,8 @@ export class MetricsAggregator {
     };
   }
 
-  async getTimeDistribution(projectId: string, range: DateRange) {
+  /** #77 R3.3: `hours` es la condición de horas (alias `te`) que arma `ReportService.hoursSql`. */
+  async getTimeDistribution(projectId: string, hours: Prisma.Sql) {
     return this.prisma.$queryRaw<
       { user_id: string; user_name: string; task_title: string; total_minutes: bigint }[]
     >`
@@ -85,8 +89,7 @@ export class MetricsAggregator {
       JOIN tasks t ON te.task_id = t.id
       JOIN users u ON te.user_id = u.id
       WHERE t.project_id = ${projectId}
-        AND te.start_time >= ${range.startDate}
-        AND te.start_time <= ${range.endDate}
+        AND ${hours}
       GROUP BY te.user_id, u.name, t.title
       ORDER BY total_minutes DESC
     `;
@@ -156,6 +159,7 @@ export class ReportService {
 
   async getProductivity(orgId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    const hours = this.hoursSql(startDate, endDate);
 
     const productivity = await this.prisma.$queryRaw<
       {
@@ -181,8 +185,7 @@ export class ReportService {
         AND t.updated_at >= ${range.startDate}
         AND t.updated_at <= ${range.endDate}
       LEFT JOIN time_entries te ON t.id = te.task_id AND te.user_id = u.id
-        AND te.start_time >= ${range.startDate}
-        AND te.start_time <= ${range.endDate}
+        AND ${hours}
       WHERE om.organization_id = ${orgId}
       GROUP BY u.id, u.name
       ORDER BY tasks_completed DESC
@@ -202,6 +205,7 @@ export class ReportService {
 
   async getProfitability(orgId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    const hours = this.hoursSql(startDate, endDate);
 
     const profitability = await this.prisma.$queryRaw<
       {
@@ -217,8 +221,7 @@ export class ReportService {
       FROM projects p
       LEFT JOIN tasks t ON p.id = t.project_id
       LEFT JOIN time_entries te ON t.id = te.task_id
-        AND te.start_time >= ${range.startDate}
-        AND te.start_time <= ${range.endDate}
+        AND ${hours}
       WHERE p.organization_id = ${orgId}
       GROUP BY p.id, p.name
       ORDER BY total_hours DESC
@@ -309,7 +312,7 @@ export class ReportService {
 
   async getTimeDistribution(projectId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
-    const distribution = await this.metrics.getTimeDistribution(projectId, range);
+    const distribution = await this.metrics.getTimeDistribution(projectId, this.hoursSql(startDate, endDate));
 
     return {
       entries: distribution.map((row) => ({
@@ -325,6 +328,7 @@ export class ReportService {
 
   async getPersonalSummary(userId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    const days = this.buildDayRange(startDate, endDate);
     // #77 R3.4: "próximos" compara fechas (dueDate es la medianoche UTC del día elegido), de hoy en Paraguay a siete
     // días después: la que vence hoy sigue adentro hasta que termina el día.
     const today = businessTodayKey();
@@ -340,8 +344,11 @@ export class ReportService {
       this.prisma.timeEntry.aggregate({
         where: {
           userId,
-          startTime: { gte: range.startDate },
-          endTime: { lte: range.endDate },
+          // #77 R3.3: por workedOn, o sin workedOn por el día de Paraguay de startTime; así entran las cargas
+          // manuales, que no tienen endTime. Con un ISO completo, como antes (R1.2).
+          ...(hasIsoParam(startDate, endDate)
+            ? { startTime: { gte: range.startDate }, endTime: { lte: range.endDate } }
+            : timeEntryDaysWhere(days.from, days.to)),
         },
         _sum: { duration: true },
       }),
@@ -396,6 +403,22 @@ export class ReportService {
       from: startDate ? toDayKey(startDate) : `${businessMonthKey(now)}-01`,
       to: endDate ? toDayKey(endDate) : businessTodayKey(now),
     };
+  }
+
+  /**
+   * #77 R3.3 — la condición de horas del SQL crudo (alias `te`), con la regla de `timeEntryDaysWhere` y los bordes
+   * calculados en Node: una hora con `worked_on` cuenta por esa fecha, y una sin `worked_on`, por el día de Paraguay
+   * de su `start_time`. Con un ISO completo, como antes: `start_time` con esos instantes (R1.2).
+   */
+  private hoursSql(startDate?: string, endDate?: string): Prisma.Sql {
+    if (hasIsoParam(startDate, endDate)) {
+      const range = this.buildDateRange(startDate, endDate);
+      return Prisma.sql`te.start_time >= ${range.startDate} AND te.start_time <= ${range.endDate}`;
+    }
+    const { from, to } = this.buildDayRange(startDate, endDate);
+    const { gte, lte } = businessDayRange(from, to);
+    return Prisma.sql`(te.worked_on BETWEEN ${from}::date AND ${to}::date
+      OR (te.worked_on IS NULL AND te.start_time >= ${gte} AND te.start_time <= ${lte}))`;
   }
 
   /**
@@ -459,7 +482,8 @@ export class ReportService {
       where: {
         userId: { in: memberIds },
         status: 'CONFIRMED',
-        startTime: { gte: monthStart, lte: monthEnd },
+        // #77 R3.3: por workedOn, o sin workedOn por el día de Paraguay de startTime, del 1° al último día del mes.
+        ...timeEntryDaysWhere(businessDayKey(monthStart), businessDayKey(monthEnd)),
         task: { project: { organizationId: orgId } },
       },
       _sum: { duration: true },
