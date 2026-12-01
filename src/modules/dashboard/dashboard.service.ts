@@ -4,6 +4,12 @@ import { DashboardFilterDto } from './dto';
 import { Prisma } from '@prisma/client';
 import { TicketService } from '../ticket/ticket.service';
 import {
+  businessMonthKey,
+  businessMonthRange,
+  rangeEnd,
+  rangeStart,
+} from '../../common/utils/business-time';
+import {
   calculateSlaOvershoot,
   classifySlaOutcome,
   SlaOutcome,
@@ -145,17 +151,17 @@ export class DashboardService {
   private buildDateRange(startDate?: string, endDate?: string) {
     // Sin defaults: si el usuario no envia fechas, devolvemos undefined y los
     // queries no aplican filtro de rango. Default = historico completo.
+    // #77 R1: 'YYYY-MM-DD' es un dia de Paraguay con el ultimo dia entero; un ISO va tal cual (R1.2).
     return {
-      start: startDate ? new Date(startDate) : undefined,
-      end: endDate ? new Date(endDate) : undefined,
+      start: startDate ? rangeStart(startDate) : undefined,
+      end: endDate ? rangeEnd(endDate) : undefined,
     };
   }
 
   private buildCurrentMonthRange() {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    return { start, end };
+    // #77 R3.1: el mes de Paraguay; `end` es su ultimo milisegundo, como hasta ahora.
+    const { gte, lte } = businessMonthRange(businessMonthKey(new Date()));
+    return { start: gte, end: lte };
   }
 
   private async getActiveProjects(orgId: string, clientId?: string, memberId?: string) {

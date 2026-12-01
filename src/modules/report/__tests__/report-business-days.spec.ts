@@ -1,0 +1,152 @@
+import { mockDeep, DeepMockProxy } from 'jest-mock-extended';
+import { PrismaService } from '../../../database/prisma.service';
+import { MetricsAggregator, ReportService } from '../report.service';
+
+/**
+ * #77 R3.1 / R3.2 / R9.1.3 / R9.1.5 — los reportes cortan los días y el mes en hora de Paraguay.
+ *
+ * Prisma mockeado: NUNCA toca una base. Jest corre con TZ=UTC, como Railway: lo que dependa de la hora del
+ * servidor falla acá. Fechas de julio, con bordes de 21:00–24:00 y 00:00–03:00 de Paraguay.
+ */
+describe('ReportService — días de Paraguay (#77 R3.1, R3.2)', () => {
+  const ORG_ID = 'org-1';
+  const PROJECT_ID = 'project-1';
+  /** Julio de Paraguay como instantes: de sus 00:00 (03:00Z) al último milisegundo del 31. */
+  const JULY = { gte: new Date('2026-07-01T03:00:00.000Z'), lte: new Date('2026-08-01T02:59:59.999Z') };
+
+  let prisma: DeepMockProxy<PrismaService>;
+  let service: ReportService;
+
+  beforeEach(() => {
+    prisma = mockDeep<PrismaService>();
+    service = new ReportService(prisma, new MetricsAggregator(prisma));
+    prisma.$queryRaw.mockResolvedValue([] as never);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /** Valores interpolados en el `$queryRaw` número `call` (el SQL es un tagged template). */
+  function rawValues(call: number): unknown[] {
+    return prisma.$queryRaw.mock.calls[call].slice(1);
+  }
+
+  describe('rango de fechas (buildDateRange)', () => {
+    it('R3.1 — del 01/07 al 31/07 cubre los días de Paraguay enteros: el último día ya no queda afuera', async () => {
+      const result = await service.getOverview(ORG_ID, '2026-07-01', '2026-07-31');
+
+      expect(result.period).toEqual({ startDate: JULY.gte, endDate: JULY.lte });
+      expect(prisma.auditLog.findMany.mock.calls[0][0]?.where?.createdAt).toEqual(JULY);
+      expect(rawValues(0)).toEqual(expect.arrayContaining([JULY.gte, JULY.lte]));
+    });
+
+    it('R1.2 — un ISO completo se toma tal cual, como antes', async () => {
+      const result = await service.getOverview(ORG_ID, '2026-07-01T00:00:00.000Z', '2026-07-31T23:59:59.999Z');
+
+      expect(result.period).toEqual({
+        startDate: new Date('2026-07-01T00:00:00.000Z'),
+        endDate: new Date('2026-07-31T23:59:59.999Z'),
+      });
+    });
+
+    it('R3.1 — sin fechas va del 1° del mes de Paraguay hasta ahora: el 31/07 a las 22:30 todavía es julio', async () => {
+      const now = new Date('2026-08-01T01:30:00Z');
+      jest.useFakeTimers().setSystemTime(now);
+
+      const result = await service.getOverview(ORG_ID);
+
+      expect(result.period).toEqual({ startDate: JULY.gte, endDate: now });
+    });
+
+    it('R3.1 — el resumen personal cuenta las tareas cerradas en el día de Paraguay entero', async () => {
+      prisma.task.count.mockResolvedValue(0 as never);
+      prisma.timeEntry.aggregate.mockResolvedValue({ _sum: { duration: 0 } } as never);
+      prisma.task.findMany.mockResolvedValue([] as never);
+
+      await service.getPersonalSummary('user-1', '2026-07-15', '2026-07-15');
+
+      expect(prisma.task.count.mock.calls[0][0]?.where?.updatedAt).toEqual({
+        gte: new Date('2026-07-15T03:00:00.000Z'),
+        lte: new Date('2026-07-16T02:59:59.999Z'),
+      });
+    });
+  });
+
+  describe('team-monthly', () => {
+    beforeEach(() => {
+      prisma.organizationMember.findMany.mockResolvedValue([
+        { user: { id: 'user-1', name: 'Ana', image: null }, role: { name: 'Developer' } },
+      ] as never);
+      prisma.taskAssignment.findMany.mockResolvedValue([] as never);
+      prisma.timeEntry.groupBy.mockResolvedValue([] as never);
+    });
+
+    it('R3.1 — el mes YYYY-MM es el mes de Paraguay: las tareas cerradas el 31 a la noche entran', async () => {
+      const result = await service.getTeamMonthly(ORG_ID, '2026-07');
+
+      expect(result.month).toBe('2026-07');
+      expect(prisma.taskAssignment.findMany.mock.calls[0][0]?.where?.task).toMatchObject({ endDate: JULY });
+    });
+
+    it('R3.1 — sin mes usa el de Paraguay: el 31/07 a las 22:30 todavía es julio', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-08-01T01:30:00Z'));
+
+      const result = await service.getTeamMonthly(ORG_ID);
+
+      expect(result.month).toBe('2026-07');
+      expect(prisma.taskAssignment.findMany.mock.calls[0][0]?.where?.task).toMatchObject({ endDate: JULY });
+    });
+  });
+
+  describe('burndown del proyecto (R3.2)', () => {
+    /** Tarea con el `select` del burndown. Las fechas, en Z. */
+    function task(status: string, createdAt: string, updatedAt: string) {
+      return { status, createdAt: new Date(createdAt), updatedAt: new Date(updatedAt) };
+    }
+
+    it('R3.2 / R9.1.5 — un cierre a las 22:00 de Paraguay cuenta en su día, con los demás cierres de ese día', async () => {
+      prisma.task.findMany.mockResolvedValue([
+        task('DONE', '2026-07-10T15:00:00Z', '2026-07-15T13:00:00Z'), // cerrada el 15 a las 10:00
+        task('DONE', '2026-07-10T15:00:00Z', '2026-07-16T01:00:00Z'), // cerrada el 15 a las 22:00
+        task('TODO', '2026-07-16T01:30:00Z', '2026-07-16T01:30:00Z'), // creada el 15 a las 22:30
+        task('IN_PROGRESS', '2026-07-10T15:00:00Z', '2026-07-12T15:00:00Z'),
+        task('CANCELLED', '2026-07-10T15:00:00Z', '2026-07-12T15:00:00Z'),
+      ] as never);
+
+      const result = await service.getBurndown(PROJECT_ID, '2026-07-14', '2026-07-17');
+
+      // Cada punto es la foto al empezar ese día de Paraguay, como antes con la medianoche UTC: todo lo del 15
+      // (también lo de las 22:00) se ve desde el punto del 16. Con el corte UTC, lo de las 22:00 caía en el del 17.
+      expect(result.chartData).toEqual([
+        { date: new Date('2026-07-14T00:00:00.000Z'), remaining: 1, completed: 0 },
+        { date: new Date('2026-07-15T00:00:00.000Z'), remaining: 1, completed: 0 },
+        { date: new Date('2026-07-16T00:00:00.000Z'), remaining: 2, completed: 2 },
+        { date: new Date('2026-07-17T00:00:00.000Z'), remaining: 2, completed: 2 },
+      ]);
+      expect(prisma.task.findMany.mock.calls[0][0]?.where).toEqual({ projectId: PROJECT_ID });
+    });
+
+    it('R3.2 — sin fechas va del 1° del mes de Paraguay a hoy de Paraguay: el 02/07 a las 22:00 todavía no hay punto del 3', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-03T01:00:00Z'));
+      prisma.task.findMany.mockResolvedValue([] as never);
+
+      const result = await service.getBurndown(PROJECT_ID);
+
+      expect(result.chartData.map((point) => point.date)).toEqual([
+        new Date('2026-07-01T00:00:00.000Z'),
+        new Date('2026-07-02T00:00:00.000Z'),
+      ]);
+    });
+  });
+
+  describe('velocity: los sprints van por su fecha, como antes', () => {
+    it('del 01/07 al 31/07 filtra el inicio y el fin de los sprints por fecha, sin correrlos a las 03:00Z', async () => {
+      await service.getVelocity(PROJECT_ID, '2026-07-01', '2026-07-31');
+
+      expect(rawValues(0)).toEqual(
+        expect.arrayContaining([new Date('2026-07-01T00:00:00.000Z'), new Date('2026-07-31T00:00:00.000Z')]),
+      );
+    });
+  });
+});

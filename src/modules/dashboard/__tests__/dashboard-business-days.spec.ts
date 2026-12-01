@@ -1,0 +1,100 @@
+import { mockDeep, DeepMockProxy } from 'jest-mock-extended';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../../database/prisma.service';
+import { TicketService } from '../../ticket/ticket.service';
+import { DashboardService } from '../dashboard.service';
+
+/**
+ * #77 R3.1 / R9.1.3 — el dashboard filtra por días de Paraguay y su mes es el de Paraguay.
+ *
+ * Prisma mockeado: NUNCA toca una base. Jest corre con TZ=UTC, como Railway. Fechas de julio, con bordes de
+ * 21:00–24:00 y 00:00–03:00 de Paraguay.
+ */
+describe('DashboardService — días de Paraguay (#77 R3.1)', () => {
+  const ORG_ID = 'org-1';
+  const JULY_15 = { gte: new Date('2026-07-15T03:00:00.000Z'), lte: new Date('2026-07-16T02:59:59.999Z') };
+  const JULY = { gte: new Date('2026-07-01T03:00:00.000Z'), lte: new Date('2026-08-01T02:59:59.999Z') };
+
+  let prisma: DeepMockProxy<PrismaService>;
+  let ticketService: DeepMockProxy<TicketService>;
+  let service: DashboardService;
+
+  beforeEach(() => {
+    prisma = mockDeep<PrismaService>();
+    ticketService = mockDeep<TicketService>();
+    service = new DashboardService(prisma, ticketService);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  describe('desglose de tickets', () => {
+    beforeEach(() => {
+      prisma.ticket.groupBy.mockResolvedValue([] as never);
+      prisma.ticket.findMany.mockResolvedValue([] as never);
+    });
+
+    function createdAtFilter() {
+      return (prisma.ticket.findMany.mock.calls[0][0]?.where as Prisma.TicketWhereInput).createdAt;
+    }
+
+    it('R3.1 / R9.5.3 — filtrar por un día incluye el día de Paraguay entero, también un ticket de las 22:00', async () => {
+      const result = await service.getTicketsBreakdown(ORG_ID, { startDate: '2026-07-15', endDate: '2026-07-15' });
+
+      expect(createdAtFilter()).toEqual(JULY_15);
+      // 22:00 del 15 en Paraguay = 01:00Z del 16: adentro del rango.
+      expect(new Date('2026-07-16T01:00:00Z').getTime()).toBeLessThanOrEqual(JULY_15.lte.getTime());
+      expect(result.period).toEqual({ startDate: JULY_15.gte, endDate: JULY_15.lte });
+    });
+
+    it('R1.2 — el front viejo manda ISO: se toma tal cual', async () => {
+      await service.getTicketsBreakdown(ORG_ID, {
+        startDate: '2026-07-15T00:00:00.000Z',
+        endDate: '2026-07-15T23:59:59.999Z',
+      });
+
+      expect(createdAtFilter()).toEqual({
+        gte: new Date('2026-07-15T00:00:00.000Z'),
+        lte: new Date('2026-07-15T23:59:59.999Z'),
+      });
+    });
+
+    it('sin fechas no filtra por rango (histórico completo), como antes', async () => {
+      const result = await service.getTicketsBreakdown(ORG_ID, {});
+
+      expect(createdAtFilter()).toBeUndefined();
+      expect(result.period).toEqual({ startDate: null, endDate: null });
+    });
+  });
+
+  describe('dashboard gerencial', () => {
+    beforeEach(() => {
+      prisma.project.findMany.mockResolvedValue([] as never);
+      prisma.task.findMany.mockResolvedValue([] as never);
+      prisma.organizationMember.findMany.mockResolvedValue([
+        { user: { id: 'user-1', name: 'Ana', email: 'ana@x.com', image: null }, role: { id: 'r-1', name: 'Developer' } },
+      ] as never);
+      prisma.taskAssignment.groupBy.mockResolvedValue([] as never);
+      prisma.timeEntry.groupBy.mockResolvedValue([] as never);
+      prisma.timeEntry.findMany.mockResolvedValue([] as never);
+      ticketService.getOpenTicketsCount.mockResolvedValue({ count: 0 });
+    });
+
+    it('R3.1 — el mes de cumplimiento es el de Paraguay: el 31/07 a las 22:30 todavía es julio', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-08-01T01:30:00Z'));
+
+      const result = await service.getManagerialDashboard(ORG_ID, {});
+
+      expect(result.complianceMonth).toEqual({ start: JULY.gte, end: JULY.lte });
+    });
+
+    it('R3.1 — las tareas completadas de un día cuentan el día de Paraguay entero', async () => {
+      const result = await service.getManagerialDashboard(ORG_ID, { startDate: '2026-07-15', endDate: '2026-07-15' });
+
+      const doneQuery = prisma.task.findMany.mock.calls.find(([args]) => args?.where?.status === 'DONE');
+      expect(doneQuery?.[0]?.where?.updatedAt).toEqual(JULY_15);
+      expect(result.period).toEqual({ startDate: JULY_15.gte, endDate: JULY_15.lte });
+    });
+  });
+});

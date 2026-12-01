@@ -29,7 +29,12 @@ import {
 } from '../task/task-hours-guard.service';
 import { TicketClassificationGuardService } from './ticket-classification-guard.service';
 import { SlaResolverService } from '../sla/sla-resolver.service';
-import { businessDayRange, businessTodayKey } from '../../common/utils/business-time';
+import {
+  businessDayRange,
+  businessTodayKey,
+  rangeEnd,
+  rangeStart,
+} from '../../common/utils/business-time';
 
 /**
  * Generates a sequential ticket number per org: YYYYMMDD-NNN
@@ -441,10 +446,11 @@ export class TicketService {
       ...(query.category && query.category.length > 0 && {
         category: { in: query.category },
       }),
+      // #77 R1 / R3.1: 'YYYY-MM-DD' son días de Paraguay con el último entero; un ISO va tal cual (R1.2).
       ...((query.resolvedFrom || query.resolvedTo) && {
         resolvedAt: {
-          ...(query.resolvedFrom && { gte: new Date(query.resolvedFrom) }),
-          ...(query.resolvedTo && { lte: new Date(query.resolvedTo) }),
+          ...(query.resolvedFrom && { gte: rangeStart(query.resolvedFrom) }),
+          ...(query.resolvedTo && { lte: rangeEnd(query.resolvedTo) }),
         },
       }),
     };
