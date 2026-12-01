@@ -6,6 +6,8 @@ import { TicketService } from '../ticket/ticket.service';
 import {
   businessMonthKey,
   businessMonthRange,
+  businessTodayKey,
+  dateOnly,
   rangeEnd,
   rangeStart,
 } from '../../common/utils/business-time';
@@ -403,6 +405,8 @@ export class DashboardService {
   ) {
     // dueDate es un target no bloqueante: exponemos como métrica las tareas
     // con fecha límite vencida que todavía no están cerradas.
+    // #77 R3.4 / D7: dueDate es la medianoche UTC del día elegido. Vencida = anterior a hoy en Paraguay: la que
+    // vence hoy no está vencida hasta que termina el día.
     const where: Prisma.TaskWhereInput = {
       project: {
         organizationId: orgId,
@@ -410,7 +414,7 @@ export class DashboardService {
         ...(clientId && { clientId }),
       },
       status: { notIn: ['DONE', 'CANCELLED'] },
-      dueDate: { lt: new Date() },
+      dueDate: { lt: dateOnly(businessTodayKey()) },
     };
     if (memberId) where.assignments = { some: { userId: memberId } };
 

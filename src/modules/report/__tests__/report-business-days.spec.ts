@@ -71,6 +71,21 @@ describe('ReportService — días de Paraguay (#77 R3.1, R3.2)', () => {
         lte: new Date('2026-07-16T02:59:59.999Z'),
       });
     });
+
+    it('R3.4 — "próximos" va de hoy de Paraguay a siete días después, por fecha: a las 22:00 la que vence hoy sigue adentro', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-16T01:00:00Z')); // 15/07 22:00 en Paraguay
+      prisma.task.count.mockResolvedValue(0 as never);
+      prisma.timeEntry.aggregate.mockResolvedValue({ _sum: { duration: 0 } } as never);
+      prisma.task.findMany.mockResolvedValue([] as never);
+
+      await service.getPersonalSummary('user-1');
+
+      // dueDate es la medianoche UTC del día elegido (R0.3). El plazo sigue siendo de siete días, como antes.
+      expect(prisma.task.findMany.mock.calls[0][0]?.where?.dueDate).toEqual({
+        gte: new Date('2026-07-15T00:00:00.000Z'),
+        lte: new Date('2026-07-22T00:00:00.000Z'),
+      });
+    });
   });
 
   describe('team-monthly', () => {

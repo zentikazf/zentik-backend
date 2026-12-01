@@ -96,5 +96,18 @@ describe('DashboardService — días de Paraguay (#77 R3.1)', () => {
       expect(doneQuery?.[0]?.where?.updatedAt).toEqual(JULY_15);
       expect(result.period).toEqual({ startDate: JULY_15.gte, endDate: JULY_15.lte });
     });
+
+    it('R3.4 / R9.1.6 — una tarea que vence hoy no está vencida a las 22:00 de Paraguay; la que venció ayer, sí', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-16T01:00:00Z')); // 15/07 22:00 en Paraguay
+
+      await service.getManagerialDashboard(ORG_ID, {});
+
+      // dueDate es la medianoche UTC del día elegido (D7): vencida = anterior a hoy en Paraguay.
+      const overdueQuery = prisma.task.findMany.mock.calls.find(([args]) => args?.where?.dueDate);
+      const overdue = overdueQuery?.[0]?.where?.dueDate as { lt: Date };
+      expect(overdue).toEqual({ lt: new Date('2026-07-15T00:00:00.000Z') });
+      expect(new Date('2026-07-15T00:00:00.000Z') < overdue.lt).toBe(false); // vence hoy
+      expect(new Date('2026-07-14T00:00:00.000Z') < overdue.lt).toBe(true); // venció ayer
+    });
   });
 });

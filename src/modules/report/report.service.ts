@@ -10,6 +10,7 @@ import {
   businessMonthRange,
   businessTodayKey,
   dateOnly,
+  dateOnlyRange,
   rangeEnd,
   rangeStart,
   toDayKey,
@@ -324,6 +325,9 @@ export class ReportService {
 
   async getPersonalSummary(userId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
+    // #77 R3.4: "próximos" compara fechas (dueDate es la medianoche UTC del día elegido), de hoy en Paraguay a siete
+    // días después: la que vence hoy sigue adentro hasta que termina el día.
+    const today = businessTodayKey();
 
     const [tasksCompleted, totalTimeMinutes, activeTasks, upcomingDue] = await Promise.all([
       this.prisma.task.count({
@@ -351,10 +355,7 @@ export class ReportService {
         where: {
           assignments: { some: { userId } },
           status: { notIn: ['DONE', 'CANCELLED'] },
-          dueDate: {
-            gte: new Date(),
-            lte: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-          },
+          dueDate: dateOnlyRange(today, addDays(today, 7)),
         },
         select: { id: true, title: true, dueDate: true, priority: true, status: true },
         orderBy: { dueDate: 'asc' },

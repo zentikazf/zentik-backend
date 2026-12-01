@@ -8,6 +8,7 @@ import {
 } from '../../common/filters/app-exception';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdatePreferencesDto } from './dto/update-preferences.dto';
+import { addDays, businessTodayKey, dateOnlyRange } from '../../common/utils/business-time';
 
 const PREFERENCES_KEY_PREFIX = 'user:preferences:';
 const DEFAULT_PREFERENCES: UserPreferences = {
@@ -109,8 +110,10 @@ export class UserService {
    * hardcoded y mostraba numeros incorrectos).
    */
   async getDashboardCards(userId: string) {
-    const now = new Date();
-    const threeDaysFromNow = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+    // #77 R3.4: "vence pronto" compara fechas (dueDate es la medianoche UTC del día elegido), de hoy en Paraguay a
+    // tres días después: la que vence hoy sigue adentro hasta que termina el día.
+    const today = businessTodayKey();
+    const dueSoonRange = dateOnlyRange(today, addDays(today, 3));
 
     const [assigned, urgent, dueSoon] = await Promise.all([
       this.prisma.taskAssignment.count({
@@ -137,7 +140,7 @@ export class UserService {
           userId,
           task: {
             status: { in: ['TODO', 'IN_PROGRESS', 'IN_REVIEW'] },
-            dueDate: { gte: now, lte: threeDaysFromNow },
+            dueDate: dueSoonRange,
             project: { lifecycleStatus: 'ACTIVE' },
           },
         },
