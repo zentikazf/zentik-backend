@@ -66,6 +66,17 @@ const ROL_CLIENTE = member({
 const PORTAL = member({ id: 'user-portal', clientId: 'client-1', roleName: 'Cliente' });
 /** Un usuario de portal con un rol de equipo (dato raro, pero posible): igual queda afuera. */
 const PORTAL_OTRO_ROL = member({ id: 'user-portal-2', clientId: 'client-1', roleName: 'Developer' });
+/**
+ * Un usuario sin ninguna membresía. El AuthGuard real lo deja pasar en cualquier `:orgId`, sin rol y sin
+ * permisos (modo `sin-membership`, auth.guard.ts:286-288); es lo que deja en `request.user`.
+ */
+const SIN_ORG = member({
+  id: 'user-sin-org',
+  organizationId: undefined,
+  organizationIds: [],
+  roleName: undefined,
+  permissions: [],
+});
 
 const COUNTERS = {
   total: 3,
@@ -129,10 +140,11 @@ describe('GET /organizations/:orgId/tickets/counters (e2e, #80)', () => {
   });
 
   it.each([
-    ['un usuario de portal', PORTAL],
-    ['un usuario de portal aunque su rol no sea Cliente', PORTAL_OTRO_ROL],
-    ['el rol Cliente de la org', ROL_CLIENTE],
-  ])('R5.5: 403 para %s, sin consultar los tickets', async (_caso, user) => {
+    ['R5.5', 'un usuario de portal', PORTAL],
+    ['R5.5', 'un usuario de portal aunque su rol no sea Cliente', PORTAL_OTRO_ROL],
+    ['R5.5', 'el rol Cliente de la org', ROL_CLIENTE],
+    ['R5.4', 'un usuario sin rol en la org (sin ninguna membresía)', SIN_ORG],
+  ])('%s: 403 para %s, sin consultar los tickets', async (_r, _caso, user) => {
     FakeAuthGuard.user = user;
 
     const res = await request(app.getHttpServer()).get(URL);

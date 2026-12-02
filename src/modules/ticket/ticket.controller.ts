@@ -56,9 +56,11 @@ export class TicketController {
    * #80 R5: contadores de los tickets abiertos (total, sin asignar, asignados, por cliente y por asesor),
    * con los mismos filtros que la lista.
    *
-   * Solo para el equipo (D5): `AuthGuard` ya exige ser miembro de `:orgId`, y acá se rechaza al portal
-   * antes de consultar nada: un usuario con `clientId` (tenga el rol que tenga) o con el rol Cliente en
-   * esta org. Son los dos criterios con los que el código ya separa al equipo del portal.
+   * Solo para el equipo, y se decide antes de consultar nada:
+   * - D5 / R5.5: afuera el portal, un usuario con `clientId` (tenga el rol que tenga) o con el rol Cliente
+   *   en esta org. Son los dos criterios con los que el código ya separa al equipo del portal.
+   * - R5.4: afuera quien no tiene rol en esta org. `AuthGuard` da 403 al que es miembro de otra org, pero
+   *   al usuario sin ninguna membresía lo deja pasar sin rol (modo `sin-membership`).
    */
   @Get('organizations/:orgId/tickets/counters')
   @ApiOperation({
@@ -69,7 +71,7 @@ export class TicketController {
     @Query() query: ListTicketsQueryDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<TicketCounters> {
-    if (user.clientId || user.roleName === 'Cliente') {
+    if (user.clientId || !user.roleName || user.roleName === 'Cliente') {
       throw new ForbiddenException('los contadores de tickets', 'acceder');
     }
     return this.ticketService.getTicketCounters(orgId, query);
