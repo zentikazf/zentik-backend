@@ -5,6 +5,7 @@ import {
   buildInvoiceModel,
   buildCreditNoteModel,
   fmtMoney,
+  fmtHours,
 } from '../client-billing-pdf.service';
 import {
   ClientBillingService,
@@ -89,7 +90,7 @@ describe('ClientBillingPdfService (#39 H8e)', () => {
       expect(model.groups[0].lines[0].tarifa).toContain('50.000'); // priceRate expuesto
       expect(model.groups[0].lines[1].tipo).toBe('Fuera de cupo'); // LOAN
       expect(model.totalMonto).toContain('150.000'); // es-PY: separador de miles '.'
-      expect(model.totalHoras).toBe('3.00h');
+      expect(model.totalHoras).toBe('3 h');
     });
 
     it('factura anulada: banda ANULADA con el motivo y la fecha', () => {
@@ -143,6 +144,14 @@ describe('ClientBillingPdfService (#39 H8e)', () => {
       expect(fmtMoney(null, 'PYG')).toBe('—');
       expect(fmtMoney('0', 'PYG')).toContain('0');
       expect(fmtMoney('150000', 'PYG')).toContain('150.000');
+    });
+
+    it('fmtHours: minutos bajo una hora, horas justas y h:mm; el signo menos en ASCII (Helvetica)', () => {
+      expect(fmtHours(0.25)).toBe('15 min');
+      expect(fmtHours(0.95)).toBe('57 min');
+      expect(fmtHours(1)).toBe('1 h');
+      expect(fmtHours(94 / 60)).toBe('1:34 h');
+      expect(fmtHours(-1.5)).toBe('-1:30 h');
     });
   });
 
@@ -236,7 +245,7 @@ describe('ClientBillingPdfService (#39 H8e)', () => {
       expect(model.ivaMonto).toBeNull();
       // Y nada del resto se movió.
       expect(model.totalMonto).toBe(fmtMoney('150000', 'PYG'));
-      expect(model.totalHoras).toBe('3.00h');
+      expect(model.totalHoras).toBe('3 h');
     });
 
     it('con IVA arma las tres líneas pre-formateadas y el TOTAL sigue siendo lo que el cliente paga', () => {
