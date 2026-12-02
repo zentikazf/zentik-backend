@@ -20,6 +20,8 @@ const LINE_PATTERNS: ReadonlyArray<{ name: string; regex: RegExp }> = [
     regex: /\.(getDate|getDay|getMonth|getFullYear|getHours)\(\)|\.(setHours|setDate|setMonth)\(/,
   },
   { name: 'toISOString().slice(0, 10)', regex: /toISOString\(\)\.slice\(\s*0\s*,\s*10\s*\)/ },
+  // #77 R10.4 (O4): el mes UTC de un instante, el bug que H3 y H4 arreglaron en el front.
+  { name: 'toISOString().slice(0, 7)', regex: /toISOString\(\)\.slice\(\s*0\s*,\s*7\s*\)/ },
   { name: ".split('T')[0]", regex: /\.split\(\s*['"`]T['"`]\s*\)\[0\]/ },
 ];
 const MULTI_ARG_NEW_DATE = 'new Date( con varios argumentos';
@@ -150,6 +152,7 @@ describe('fechas de calendario sin la hora del servidor (#77 R7)', () => {
       'cursor.setDate(cursor.getUTCDate() + 1);',
       'const e = x.toISOString().slice(0, 10);',
       "const f = x.toISOString().split('T')[0];",
+      'const h = x.toISOString().slice(0, 7);',
       'const g = new Date(',
       '  year,',
       '  month,',
@@ -167,8 +170,9 @@ describe('fechas de calendario sin la hora del servidor (#77 R7)', () => {
       '4 getter o setter local',
       '5 toISOString().slice(0, 10)',
       "6 .split('T')[0]",
+      '7 toISOString().slice(0, 7)',
       `1 ${MULTI_ARG_NEW_DATE}`,
-      `7 ${MULTI_ARG_NEW_DATE}`,
+      `8 ${MULTI_ARG_NEW_DATE}`,
     ]);
   });
 

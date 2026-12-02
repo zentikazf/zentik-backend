@@ -45,8 +45,24 @@ export interface TicketsDailyReport {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** #76 D9: tope del rango, para no armar una tabla de miles de columnas ni una consulta sin cota. */
-const TICKETS_DAILY_MAX_DAYS = 366;
+/**
+ * #76 D9 / #77 R10.1: tope de días por pedido, para no armar una tabla de miles de columnas, una consulta sin cota ni
+ * un bucle sincrónico por día (el burndown) que frene el proceso.
+ */
+const MAX_RANGE_DAYS = 366;
+
+/**
+ * #77 R10.1 — cuántos valores de `values` son <= cada borde. Los bordes tienen que llegar en orden ascendente: el
+ * puntero solo avanza, así que un rango de D días sobre N valores cuesta O(N log N + D), no O(N × D).
+ */
+function sortedCounter(values: number[]): (edge: number) => number {
+  const sorted = [...values].sort((a, b) => a - b);
+  let count = 0;
+  return (edge) => {
+    while (count < sorted.length && sorted[count] <= edge) count++;
+    return count;
+  };
+}
 
 @Injectable()
 export class MetricsAggregator {
@@ -240,24 +256,37 @@ export class ReportService {
   async getBurndown(projectId: string, startDate?: string, endDate?: string) {
     const range = this.buildDateRange(startDate, endDate);
     const { from, to } = this.buildDayRange(startDate, endDate);
+    this.assertMaxRangeDays(from, to, (dateOnly(to).getTime() - dateOnly(from).getTime()) / DAY_MS + 1);
 
     // #77 R3.2 / D5: los días y sus bordes salen de Node (business-time), no de la zona horaria de Postgres.
     // Cada punto es la foto al empezar ese día de Paraguay, como antes con la medianoche UTC: un cierre de las
     // 22:00 cuenta con los demás cierres de su día.
     const tasks = await this.prisma.task.findMany({
       where: { projectId },
-      select: { status: true, createdAt: true, updatedAt: true },
+      select: { status: true, createdAt: true, updatedAt: true, endDate: true },
     });
+
+    // #77 R10.1: con historial, no con el estado de hoy. Una DONE se cierra en su endDate (sin endDate, en
+    // updatedAt); una CANCELLED, en updatedAt, porque no hay fecha de cancelación. Nunca antes de crearse: un
+    // endDate elegido como fecha se guarda a medianoche UTC y puede caer antes del alta del mismo día. Así las
+    // cerradas hasta un borde son siempre parte de las creadas hasta ese borde, y la resta nunca da negativo.
+    const closings = tasks
+      .filter((t) => t.status === 'DONE' || t.status === 'CANCELLED')
+      .map((t) => ({
+        done: t.status === 'DONE',
+        at: Math.max(t.createdAt.getTime(), ((t.status === 'DONE' && t.endDate) || t.updatedAt).getTime()),
+      }));
+    const createdUpTo = sortedCounter(tasks.map((t) => t.createdAt.getTime()));
+    const closedUpTo = sortedCounter(closings.map((c) => c.at));
+    const completedUpTo = sortedCounter(closings.filter((c) => c.done).map((c) => c.at));
 
     const chartData: { date: Date; remaining: number; completed: number }[] = [];
     for (let day = from; day <= to; day = addDays(day, 1)) {
-      const dayStart = businessDayStart(day);
+      const edge = businessDayStart(day).getTime();
       chartData.push({
         date: dateOnly(day),
-        remaining: tasks.filter(
-          (t) => t.status !== 'DONE' && t.status !== 'CANCELLED' && t.createdAt <= dayStart,
-        ).length,
-        completed: tasks.filter((t) => t.status === 'DONE' && t.updatedAt <= dayStart).length,
+        remaining: createdUpTo(edge) - closedUpTo(edge),
+        completed: completedUpTo(edge),
       });
     }
 
@@ -562,14 +591,7 @@ export class ReportService {
       throw new AppException('La fecha "Desde" no puede ser posterior a "Hasta"', 'INVALID_DATE_RANGE', 400, { from, to });
     }
     const dayCount = (toUtc - fromUtc) / DAY_MS + 1;
-    if (dayCount > TICKETS_DAILY_MAX_DAYS) {
-      throw new AppException(
-        `El rango no puede superar los ${TICKETS_DAILY_MAX_DAYS} días`,
-        'DATE_RANGE_TOO_LONG',
-        400,
-        { from, to, days: dayCount },
-      );
-    }
+    this.assertMaxRangeDays(from, to, dayCount);
 
     // Todos los días del rango, también los de cero. Son fechas de calendario sin hora: contarlas en UTC no las corre.
     const days = Array.from({ length: dayCount }, (_, i) => new Date(fromUtc + i * DAY_MS).toISOString().slice(0, 10));
@@ -627,6 +649,18 @@ export class ReportService {
 
     // CRLF entre filas para Excel en Windows, y BOM UTF-8 para que lea bien las tildes.
     return Buffer.concat([Buffer.from('﻿', 'utf8'), Buffer.from(lines.join('\r\n'), 'utf8')]);
+  }
+
+  /** #76 D9 / #77 R10.1 — más de `MAX_RANGE_DAYS` días por pedido es un 400, en todos los reportes por día. */
+  private assertMaxRangeDays(from: string, to: string, dayCount: number): void {
+    if (dayCount > MAX_RANGE_DAYS) {
+      throw new AppException(
+        `El rango no puede superar los ${MAX_RANGE_DAYS} días`,
+        'DATE_RANGE_TOO_LONG',
+        400,
+        { from, to, days: dayCount },
+      );
+    }
   }
 
   /** 'YYYY-MM-DD' → medianoche UTC de esa fecha de calendario. */

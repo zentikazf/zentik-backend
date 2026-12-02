@@ -116,9 +116,14 @@ describe('ReportService — días de Paraguay (#77 R3.1, R3.2)', () => {
   });
 
   describe('burndown del proyecto (R3.2)', () => {
-    /** Tarea con el `select` del burndown. Las fechas, en Z. */
-    function task(status: string, createdAt: string, updatedAt: string) {
-      return { status, createdAt: new Date(createdAt), updatedAt: new Date(updatedAt) };
+    /** Tarea con el `select` del burndown. Las fechas, en Z; sin `endDate`, null. */
+    function task(status: string, createdAt: string, updatedAt: string, endDate?: string) {
+      return {
+        status,
+        createdAt: new Date(createdAt),
+        updatedAt: new Date(updatedAt),
+        endDate: endDate ? new Date(endDate) : null,
+      };
     }
 
     it('R3.2 / R9.1.5 — un cierre a las 22:00 de Paraguay cuenta en su día, con los demás cierres de ese día', async () => {
@@ -134,13 +139,80 @@ describe('ReportService — días de Paraguay (#77 R3.1, R3.2)', () => {
 
       // Cada punto es la foto al empezar ese día de Paraguay, como antes con la medianoche UTC: todo lo del 15
       // (también lo de las 22:00) se ve desde el punto del 16. Con el corte UTC, lo de las 22:00 caía en el del 17.
+      // R10.1: el 14 y el 15 las dos DONE todavía estaban abiertas, así que cuentan como pendientes.
       expect(result.chartData).toEqual([
-        { date: new Date('2026-07-14T00:00:00.000Z'), remaining: 1, completed: 0 },
-        { date: new Date('2026-07-15T00:00:00.000Z'), remaining: 1, completed: 0 },
+        { date: new Date('2026-07-14T00:00:00.000Z'), remaining: 3, completed: 0 },
+        { date: new Date('2026-07-15T00:00:00.000Z'), remaining: 3, completed: 0 },
         { date: new Date('2026-07-16T00:00:00.000Z'), remaining: 2, completed: 2 },
         { date: new Date('2026-07-17T00:00:00.000Z'), remaining: 2, completed: 2 },
       ]);
+      expect(result.period).toEqual({
+        startDate: new Date('2026-07-14T03:00:00.000Z'),
+        endDate: new Date('2026-07-18T02:59:59.999Z'),
+      });
       expect(prisma.task.findMany.mock.calls[0][0]?.where).toEqual({ projectId: PROJECT_ID });
+    });
+
+    it('R10.1 — una tarea cerrada después del día pedido cuenta como pendiente ese día', async () => {
+      prisma.task.findMany.mockResolvedValue([
+        // DONE el 16 a las 12:00 de Paraguay (endDate); CANCELLED el 15 a las 12:00 (updatedAt).
+        task('DONE', '2026-07-10T15:00:00Z', '2026-07-16T15:00:00Z', '2026-07-16T15:00:00Z'),
+        task('CANCELLED', '2026-07-10T15:00:00Z', '2026-07-15T15:00:00Z'),
+      ] as never);
+
+      const result = await service.getBurndown(PROJECT_ID, '2026-07-14', '2026-07-17');
+
+      // Pendientes = creadas hasta el borde menos cerradas hasta el borde. La CANCELLED sale de las pendientes
+      // desde el punto del 16 y nunca cuenta como completada; la DONE se completa en el punto del 17.
+      expect(result.chartData).toEqual([
+        { date: new Date('2026-07-14T00:00:00.000Z'), remaining: 2, completed: 0 },
+        { date: new Date('2026-07-15T00:00:00.000Z'), remaining: 2, completed: 0 },
+        { date: new Date('2026-07-16T00:00:00.000Z'), remaining: 1, completed: 0 },
+        { date: new Date('2026-07-17T00:00:00.000Z'), remaining: 0, completed: 1 },
+      ]);
+    });
+
+    it('R10.1 — una tarea DONE se cierra en su endDate, y sin endDate en su updatedAt', async () => {
+      prisma.task.findMany.mockResolvedValue([
+        // Cerrada el 12 y editada el 20: cuenta el cierre, no la edición.
+        task('DONE', '2026-07-10T15:00:00Z', '2026-07-20T15:00:00Z', '2026-07-12T15:00:00Z'),
+        // Sin endDate: se cierra en su updatedAt, el 13.
+        task('DONE', '2026-07-10T15:00:00Z', '2026-07-13T15:00:00Z'),
+      ] as never);
+
+      const result = await service.getBurndown(PROJECT_ID, '2026-07-15', '2026-07-15');
+
+      expect(result.chartData).toEqual([{ date: new Date('2026-07-15T00:00:00.000Z'), remaining: 0, completed: 2 }]);
+    });
+
+    it('R10.1 — un endDate elegido como fecha antes del alta no deja pendientes negativos ni completa antes de crearse', async () => {
+      prisma.task.findMany.mockResolvedValue([
+        // Creada el 15 a las 10:00 de Paraguay y cerrada con la fecha 15 (medianoche UTC: el 14 a las 21:00).
+        task('DONE', '2026-07-15T13:00:00Z', '2026-07-15T20:00:00Z', '2026-07-15T00:00:00Z'),
+      ] as never);
+
+      const result = await service.getBurndown(PROJECT_ID, '2026-07-15', '2026-07-16');
+
+      expect(result.chartData).toEqual([
+        { date: new Date('2026-07-15T00:00:00.000Z'), remaining: 0, completed: 0 },
+        { date: new Date('2026-07-16T00:00:00.000Z'), remaining: 0, completed: 1 },
+      ]);
+    });
+
+    it('R10.1 — un rango de 367 días da 400 DATE_RANGE_TOO_LONG, sin consultar la base', async () => {
+      const error = await service.getBurndown(PROJECT_ID, '2026-01-01', '2027-01-02').catch((e: unknown) => e);
+
+      expect(error).toMatchObject({ code: 'DATE_RANGE_TOO_LONG', statusCode: 400 });
+      expect(prisma.task.findMany).not.toHaveBeenCalled();
+    });
+
+    it('R10.1 — 366 días todavía entran: un punto por día', async () => {
+      prisma.task.findMany.mockResolvedValue([] as never);
+
+      const result = await service.getBurndown(PROJECT_ID, '2026-01-01', '2027-01-01');
+
+      expect(result.chartData).toHaveLength(366);
+      expect(result.chartData[365].date).toEqual(new Date('2027-01-01T00:00:00.000Z'));
     });
 
     it('R3.2 — sin fechas va del 1° del mes de Paraguay a hoy de Paraguay: el 02/07 a las 22:00 todavía no hay punto del 3', async () => {
@@ -190,6 +262,14 @@ describe('ReportService — días de Paraguay (#77 R3.1, R3.2)', () => {
         expect(query.values).toEqual(expect.arrayContaining(['2026-07-01', '2026-07-31', JULY.gte, JULY.lte]));
       },
     );
+
+    it('R10.4 (O2) — productividad: la condición de horas va entre paréntesis dentro del LEFT JOIN', async () => {
+      await service.getProductivity(ORG_ID, '2026-07-01', '2026-07-31');
+
+      // Sin el paréntesis, el OR se come `t.id = te.task_id AND te.user_id = u.id`: cada hora sin workedOn del
+      // rango se cruzaría con todos los usuarios y tareas, y las horas saldrían infladas.
+      expect(rawQuery(0).sql).toContain('AND te.user_id = u.id AND (te.worked_on BETWEEN');
+    });
 
     it.each([
       ['productividad', (s: ReportService) => s.getProductivity(ORG_ID, ISO.from, ISO.to)],
