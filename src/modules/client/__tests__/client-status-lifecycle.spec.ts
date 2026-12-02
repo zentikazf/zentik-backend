@@ -1,4 +1,5 @@
 import { mockDeep, DeepMockProxy } from 'jest-mock-extended';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import { ClientService } from '../client.service';
 import { PrismaService } from '../../../database/prisma.service';
@@ -33,7 +34,15 @@ describe('ClientService.changeStatus — cierre honesto + restauración (#43)', 
     audit = mockDeep<AuditService>();
     email = mockDeep<EmailInvitationService>();
     onboarding = mockDeep<OnboardingService>();
-    service = new ClientService(prisma, audit, email, onboarding, mockClientBilling());
+    // #80 R5.9: changeStatus avisa los tickets cerrados o restaurados (ver client-status-live-events.spec.ts).
+    service = new ClientService(
+      prisma,
+      audit,
+      email,
+      onboarding,
+      mockClientBilling(),
+      mockDeep<EventEmitter2>(),
+    );
 
     // findById (previo a la tx) — cliente sin userId ni subusuarios para simplificar.
     prisma.client.findFirst.mockResolvedValue({
