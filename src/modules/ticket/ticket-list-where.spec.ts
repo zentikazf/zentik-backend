@@ -1,3 +1,4 @@
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import { DeepMockProxy, mockDeep } from 'jest-mock-extended';
@@ -155,5 +156,216 @@ describe('ListTicketsQueryDto — facets CSV', () => {
 
   it('ausente sigue siendo undefined (no filtra)', () => {
     expect(transformOf('criticality')(undefined)).toBeUndefined();
+  });
+});
+
+/**
+ * #80 A (R6) — `status` con uno o varios valores y el filtro `assignment`.
+ *
+ * Los parámetros pasan por un `ValidationPipe` con la MISMA configuración que main.ts: así se prueba el
+ * camino de un request de verdad (CSV partido, 400 por valor inválido) y el `where` que arma el service.
+ * Prisma MOCKEADO. Nunca toca una DB real.
+ */
+describe('#80 A — la lista filtra por varios estados y por asignación (R6)', () => {
+  let service: TicketService;
+  let prisma: DeepMockProxy<PrismaService>;
+
+  const ORG = 'org-1';
+  const pipe = new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+    transformOptions: { enableImplicitConversion: true },
+  });
+
+  /** Sin tarea, o con tarea y sin asignados (design § Firmas). */
+  const UNASSIGNED_CLAUSE = {
+    OR: [{ taskId: null }, { task: { is: { assignments: { none: {} } } } }],
+  };
+  /** Con tarea y al menos un asignado. */
+  const ASSIGNED_CLAUSE = { task: { is: { assignments: { some: {} } } } };
+  const SEARCH_OR = [
+    { title: { contains: 'factura', mode: 'insensitive' } },
+    { id: { contains: 'factura', mode: 'insensitive' } },
+    { ticketNumber: { contains: 'factura', mode: 'insensitive' } },
+  ];
+
+  beforeEach(() => {
+    prisma = mockDeep<PrismaService>();
+    service = new TicketService(
+      prisma,
+      mockDeep<EventEmitter2>(),
+      mockDeep<TicketEventsService>(),
+      mockDeep<AppConfigService>(),
+      mockDeep<OutboxService>(),
+      mockDeep<TaskHoursGuardService>(),
+      mockDeep<SlaResolverService>(),
+    );
+  });
+
+  function parse(raw: Record<string, string>): Promise<ListTicketsQueryDto> {
+    return pipe.transform(raw, { type: 'query', metatype: ListTicketsQueryDto }) as Promise<ListTicketsQueryDto>;
+  }
+
+  async function whereOf(raw: Record<string, string>): Promise<Prisma.TicketWhereInput> {
+    return service['buildOrgTicketsWhere'](ORG, await parse(raw));
+  }
+
+  /** Los mensajes del 400, o falla si el pipe no rechaza. */
+  async function rejection(raw: Record<string, string>): Promise<unknown> {
+    const err = await parse(raw).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(BadRequestException);
+    return ((err as BadRequestException).getResponse() as { message: unknown }).message;
+  }
+
+  describe('status (R6.1)', () => {
+    it('OPEN,IN_PROGRESS: filtra por los dos estados', async () => {
+      expect((await whereOf({ status: 'OPEN,IN_PROGRESS' })).status).toEqual({
+        in: ['OPEN', 'IN_PROGRESS'],
+      });
+    });
+
+    it('un solo estado arma el mismo where que hoy (igualdad, no `in`)', async () => {
+      expect(await whereOf({ status: 'OPEN' })).toEqual({ organizationId: ORG, status: 'OPEN' });
+    });
+
+    it('sin status no filtra por estado', async () => {
+      expect(await whereOf({})).not.toHaveProperty('status');
+    });
+  });
+
+  describe('assignment (R6.2)', () => {
+    it('UNASSIGNED: sin tarea, o con tarea sin asignados', async () => {
+      expect((await whereOf({ assignment: 'UNASSIGNED' })).AND).toEqual([UNASSIGNED_CLAUSE]);
+    });
+
+    it('ASSIGNED: con tarea y al menos un asignado', async () => {
+      expect((await whereOf({ assignment: 'ASSIGNED' })).AND).toEqual([ASSIGNED_CLAUSE]);
+    });
+  });
+
+  describe('combinados, ninguno anula al otro (R6.4)', () => {
+    it('assignment + búsqueda: el OR del buscador sigue intacto y la asignación va en el AND', async () => {
+      const where = await whereOf({ assignment: 'UNASSIGNED', search: 'factura' });
+
+      expect(where.OR).toEqual(SEARCH_OR);
+      expect(where.AND).toEqual([UNASSIGNED_CLAUSE]);
+    });
+
+    it('assignment + assigneeId: aplican los dos', async () => {
+      const where = await whereOf({ assignment: 'ASSIGNED', assigneeId: 'user-9' });
+
+      expect(where.task).toEqual({ assignments: { some: { userId: 'user-9' } } });
+      expect(where.AND).toEqual([ASSIGNED_CLAUSE]);
+    });
+
+    it('assignment + slaOutcome: los dos quedan en el AND', async () => {
+      const where = await whereOf({ assignment: 'UNASSIGNED', slaOutcome: 'NO_SLA' });
+
+      expect(where.AND).toEqual([
+        { responseDeadline: null, resolutionDeadline: null },
+        UNASSIGNED_CLAUSE,
+      ]);
+    });
+
+    it('varios estados + búsqueda + asignación', async () => {
+      const where = await whereOf({
+        status: 'OPEN,IN_PROGRESS',
+        search: 'factura',
+        assignment: 'ASSIGNED',
+      });
+
+      expect(where).toEqual({
+        organizationId: ORG,
+        status: { in: ['OPEN', 'IN_PROGRESS'] },
+        OR: SEARCH_OR,
+        AND: [ASSIGNED_CLAUSE],
+      });
+    });
+  });
+
+  describe('un valor inválido es 400 con un mensaje claro (R6.5)', () => {
+    it('assignment=OTRO', async () => {
+      expect(await rejection({ assignment: 'OTRO' })).toEqual([
+        'assignment debe ser UNASSIGNED o ASSIGNED',
+      ]);
+    });
+
+    it('status con un valor que no existe', async () => {
+      expect(await rejection({ status: 'OPEN,CERRADO' })).toEqual(['El estado no es valido']);
+    });
+
+    it('status vacío sigue siendo 400, como hoy', async () => {
+      expect(await rejection({ status: '' })).toEqual(['El estado no es valido']);
+    });
+  });
+
+  it('el CSV usa los mismos filtros que la lista (R6.3)', async () => {
+    prisma.ticket.findMany.mockResolvedValue([] as never);
+    prisma.ticket.count.mockResolvedValue(0 as never);
+    const query = await parse({
+      status: 'OPEN,IN_PROGRESS',
+      assignment: 'UNASSIGNED',
+      search: 'factura',
+    });
+
+    await service.getOrgTickets(ORG, query);
+    await service.exportTicketsCsv(ORG, query);
+
+    const [listCall, csvCall] = prisma.ticket.findMany.mock.calls;
+    expect(listCall[0]!.where).toEqual({
+      organizationId: ORG,
+      status: { in: ['OPEN', 'IN_PROGRESS'] },
+      OR: SEARCH_OR,
+      AND: [UNASSIGNED_CLAUSE],
+    });
+    expect(csvCall[0]!.where).toEqual(listCall[0]!.where);
+  });
+
+  /**
+   * Sin `assignment` y con un solo `status`, la lista y el CSV tienen que pedirle a la base lo mismo que
+   * antes de #80. El literal es el `where` que armaba el código anterior para esta misma consulta.
+   */
+  describe('sin los parámetros nuevos, la lista y el CSV piden lo mismo que antes', () => {
+    const RAW = {
+      status: 'RESOLVED',
+      clientId: 'client-1',
+      assigneeId: 'user-1',
+      search: 'factura',
+      criticality: 'HIGH,LOW',
+      slaOutcome: 'NO_SLA',
+      overshootBucket: 'LT_1H',
+    };
+    const BEFORE = {
+      organizationId: ORG,
+      status: 'RESOLVED',
+      clientId: 'client-1',
+      task: { assignments: { some: { userId: 'user-1' } } },
+      OR: SEARCH_OR,
+      criticality: { in: ['HIGH', 'LOW'] },
+      AND: [{ responseDeadline: null, resolutionDeadline: null }],
+      overshootMinutes: { gte: 0, lt: 60 },
+    };
+
+    it('lista', async () => {
+      prisma.ticket.findMany.mockResolvedValue([] as never);
+      prisma.ticket.count.mockResolvedValue(0 as never);
+
+      await service.getOrgTickets(ORG, await parse(RAW));
+
+      expect(prisma.ticket.findMany.mock.calls[0][0]!.where).toEqual(BEFORE);
+      expect(prisma.ticket.count.mock.calls[0][0]!.where).toEqual(BEFORE);
+    });
+
+    it('CSV', async () => {
+      prisma.ticket.findMany.mockResolvedValue([] as never);
+
+      await service.exportTicketsCsv(ORG, await parse(RAW));
+
+      expect(prisma.ticket.findMany.mock.calls[0][0]!.where).toEqual(BEFORE);
+    });
   });
 });

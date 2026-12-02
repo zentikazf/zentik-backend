@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, TicketStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
@@ -8,6 +9,7 @@ import { CreateClientUserDto } from './dto/create-client-user.dto';
 import { EditHoursTransactionDto } from './dto/edit-hours-transaction.dto';
 import { AppException, DuplicateResourceException } from '../../common/filters/app-exception';
 import { PaginatedResult } from '../../common/interfaces/request.interface';
+import { domainEvent } from '../../common/events/domain-event.helper';
 import { AuditService } from '../audit/audit.service';
 import { EmailInvitationService } from '../../infrastructure/email/email-invitation.service';
 import { OnboardingService } from '../auth/onboarding/onboarding.service';
@@ -89,6 +91,8 @@ export class ClientService {
     // #72 A: el rollup de facturacion de las horas vive en el motor de ciclos, que ya tiene el
     // predicado vinculante (`buildFacturableWhere`) y los ciclos con sus notas de credito.
     private readonly clientBillingService: ClientBillingService,
+    // #80 R5.9: avisa a la bandeja los tickets que cierra o restaura el cambio de estado del cliente.
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async create(orgId: string, dto: CreateClientDto) {
@@ -363,7 +367,11 @@ export class ClientService {
   ) {
     const client = await this.findById(orgId, clientId);
 
-    await this.prisma.$transaction(async (tx) => {
+    // #80 R5.9: los tickets que cierra o restaura la transacción, para avisarlos después del commit.
+    const affected = await this.prisma.$transaction(async (tx) => {
+      let closed: Array<{ id: string; status: TicketStatus }> = [];
+      let restored: Array<{ id: string }> = [];
+
       // Update client status
       await tx.client.update({
         where: { id: clientId },
@@ -386,13 +394,36 @@ export class ClientService {
           await tx.session.deleteMany({ where: { userId: { in: userIds } } });
         }
 
-        await this.closeOpenTicketsForDisabledClient(tx, clientId, userId);
+        closed = await this.closeOpenTicketsForDisabledClient(tx, clientId, userId);
       }
 
       if (newStatus === 'ACTIVE') {
-        await this.restoreTicketsForReactivatedClient(tx, clientId, userId);
+        restored = await this.restoreTicketsForReactivatedClient(tx, clientId, userId);
       }
+
+      return { closed, restored };
     });
+
+    // #80 R5.9: la bandeja y sus contadores se enteran sin recargar. Después del commit, un evento por
+    // ticket. Al restaurar, `ticket.updated` va SIN `status` a propósito: con estado, el listener de
+    // notificaciones avisaría al cliente, al creador y a los asignados (push y email), y la reactivación
+    // nunca notificó.
+    for (const ticket of affected.closed) {
+      this.eventEmitter.emit('ticket.closed', {
+        ...domainEvent('ticket.closed', 'ticket', ticket.id, orgId, userId),
+        ticketId: ticket.id,
+        reason: 'CLIENT_DISABLED',
+        previousStatus: ticket.status,
+        organizationId: orgId,
+      });
+    }
+    for (const ticket of affected.restored) {
+      this.eventEmitter.emit('ticket.updated', {
+        ...domainEvent('ticket.updated', 'ticket', ticket.id, orgId, userId),
+        ticketId: ticket.id,
+        organizationId: orgId,
+      });
+    }
 
     const actionMap = {
       ACTIVE: 'client.reactivated',
@@ -431,7 +462,7 @@ export class ClientService {
     tx: Prisma.TransactionClient,
     clientId: string,
     userId: string,
-  ) {
+  ): Promise<Array<{ id: string; status: TicketStatus }>> {
     const openTickets = await tx.ticket.findMany({
       where: { clientId, status: { in: ['OPEN', 'IN_PROGRESS', 'IN_REVIEW'] } },
       select: { id: true, status: true },
@@ -462,6 +493,7 @@ export class ClientService {
         },
       });
     }
+    return openTickets;
   }
 
   /**
@@ -485,7 +517,7 @@ export class ClientService {
     tx: Prisma.TransactionClient,
     clientId: string,
     userId: string,
-  ) {
+  ): Promise<Array<{ id: string }>> {
     const closedTickets = await tx.ticket.findMany({
       where: { clientId, status: 'CLOSED', closeReason: null },
       select: { id: true },
@@ -521,6 +553,7 @@ export class ClientService {
         },
       });
     }
+    return closedTickets;
   }
 
   async createClientUser(orgId: string, clientId: string, dto: CreateClientUserDto) {

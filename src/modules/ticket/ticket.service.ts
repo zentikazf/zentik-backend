@@ -10,10 +10,14 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { AppException } from '../../common/filters/app-exception';
-import { UpdateTicketDto } from './dto/update-ticket.dto';
+import { TicketStatusDto, UpdateTicketDto } from './dto/update-ticket.dto';
 import { CreateAdminTicketDto } from './dto/create-admin-ticket.dto';
 import { CloseTicketDto } from './dto/close-ticket.dto';
-import { ListTicketsQueryDto, SlaOutcome } from './dto/list-tickets-query.dto';
+import {
+  ListTicketsQueryDto,
+  SlaOutcome,
+  TicketAssignmentFilter,
+} from './dto/list-tickets-query.dto';
 import { CreateCategoryConfigDto, UpdateCategoryConfigDto } from './dto/create-category-config.dto';
 import { UpsertSlaConfigDto } from './dto/upsert-sla-config.dto';
 import { UpsertBusinessHoursDto } from './dto/upsert-business-hours.dto';
@@ -214,6 +218,46 @@ const TICKET_CLASSIFICATION_INCLUDE = {
   },
   categoryConfig: { select: { id: true, name: true, criticality: true } },
 } satisfies Prisma.TicketInclude;
+
+/**
+ * #80 R6.2: filtro de asignación de la lista, el CSV y los contadores. Un ticket está asignado si su tarea
+ * tiene al menos un asignado. Los dos valores se complementan: todo ticket es uno u otro.
+ */
+const ASSIGNMENT_WHERE: Record<TicketAssignmentFilter, Prisma.TicketWhereInput> = {
+  [TicketAssignmentFilter.UNASSIGNED]: {
+    OR: [{ taskId: null }, { task: { is: { assignments: { none: {} } } } }],
+  },
+  [TicketAssignmentFilter.ASSIGNED]: { task: { is: { assignments: { some: {} } } } },
+};
+
+/** #80 R5.2: los contadores de la bandeja. Solo nombre, imagen y cantidad: ni emails ni datos de tickets. */
+export interface TicketCounters {
+  total: number;
+  unassigned: number;
+  assigned: number;
+  byClient: { clientId: string; name: string; count: number }[];
+  byAssignee: { userId: string; name: string; image: string | null; count: number }[];
+}
+
+/** #80 R4.1: el universo de los contadores son los tickets abiertos, Nuevo y En curso. */
+const COUNTERS_STATUSES = [TicketStatusDto.OPEN, TicketStatusDto.IN_PROGRESS];
+
+/**
+ * #80 D10: copia el DTO de la lista con cambios, conservando el prototipo. `{ ...query }` pierde los
+ * getters de overshoot (`overshootMinGte` / `overshootMaxLt`) y el filtro desaparecería sin error.
+ */
+function withQuery(query: ListTicketsQueryDto, patch: Partial<ListTicketsQueryDto>): ListTicketsQueryDto {
+  return Object.assign(
+    Object.create(Object.getPrototypeOf(query) as object) as ListTicketsQueryDto,
+    query,
+    patch,
+  );
+}
+
+/** #80 R4.5: por cantidad, de mayor a menor, y después por nombre. */
+function byCountThenName(a: { count: number; name: string }, b: { count: number; name: string }): number {
+  return b.count - a.count || a.name.localeCompare(b.name, 'es');
+}
 
 // ─── Mapping: estado del ticket → estado del task en kanban ────────────
 function mapTicketStatusToTaskStatus(
@@ -439,6 +483,76 @@ export class TicketService {
   }
 
   /**
+   * #80 R4 / R5: contadores de los tickets abiertos de la org, con los filtros de la lista.
+   *
+   * - El estado lo fija el universo (R4.1); `page`, `limit`, `sortBy` y `sortOrder` no tocan el `where`.
+   * - Cada grupo ignora su propio filtro (R4.4, D3): "Por cliente" el cliente elegido; los demás la
+   *   asignación y el asesor elegidos. Así el clic en un contador da una lista con ese total (R4.7).
+   * - Todos usan `buildOrgTicketsWhere`, el mismo `where` que la lista (D7).
+   * - Seis consultas, siempre: no dependen de cuántos clientes o asesores haya (R5.7).
+   */
+  async getTicketCounters(orgId: string, query: ListTicketsQueryDto): Promise<TicketCounters> {
+    const base = withQuery(query, { status: COUNTERS_STATUSES });
+    const whereOpen = this.buildOrgTicketsWhere(
+      orgId,
+      withQuery(base, { assignment: undefined, assigneeId: undefined }),
+    );
+    const whereUnassigned = this.buildOrgTicketsWhere(
+      orgId,
+      withQuery(base, { assignment: TicketAssignmentFilter.UNASSIGNED, assigneeId: undefined }),
+    );
+    const whereByClient = this.buildOrgTicketsWhere(orgId, withQuery(base, { clientId: undefined }));
+
+    const [total, unassigned, clientRows, assigneeRows] = await Promise.all([
+      this.prisma.ticket.count({ where: whereOpen }),
+      this.prisma.ticket.count({ where: whereUnassigned }),
+      this.prisma.ticket.groupBy({ by: ['clientId'], where: whereByClient, _count: { _all: true } }),
+      // R4.3 (D4): se cuentan asignaciones, no tickets. Un ticket con dos asesores suma uno a cada uno,
+      // con la misma regla que el filtro `assigneeId` (`some`).
+      this.prisma.taskAssignment.groupBy({
+        by: ['userId'],
+        where: { task: { is: { ticket: { is: whereOpen } } } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const [clients, users] = await Promise.all([
+      // R5.3: el nombre del cliente también se busca solo en la org, como segunda barrera.
+      this.prisma.client.findMany({
+        where: { organizationId: orgId, id: { in: clientRows.map((row) => row.clientId) } },
+        select: { id: true, name: true },
+      }),
+      this.prisma.user.findMany({
+        where: { id: { in: assigneeRows.map((row) => row.userId) } },
+        select: { id: true, name: true, image: true },
+      }),
+    ]);
+
+    const clientName = new Map(clients.map((c) => [c.id, c.name]));
+    const userById = new Map(users.map((u) => [u.id, u]));
+
+    const byClient = clientRows
+      .map((row) => ({
+        clientId: row.clientId,
+        name: clientName.get(row.clientId) ?? '',
+        count: row._count._all,
+      }))
+      .sort(byCountThenName);
+    const byAssignee = assigneeRows
+      .map((row) => ({
+        userId: row.userId,
+        name: userById.get(row.userId)?.name ?? '',
+        image: userById.get(row.userId)?.image ?? null,
+        count: row._count._all,
+      }))
+      .sort(byCountThenName);
+
+    this.logger.debug(`Contadores de la org ${orgId}: ${total} abiertos, ${unassigned} sin asignar`);
+
+    return { total, unassigned, assigned: total - unassigned, byClient, byAssignee };
+  }
+
+  /**
    * Builder del where Prisma para el listing de tickets de la organizacion.
    * Reutilizado por getOrgTickets (paginado) y exportCsv (sin paginar).
    *
@@ -451,7 +565,14 @@ export class TicketService {
   private buildOrgTicketsWhere(orgId: string, query: ListTicketsQueryDto): Prisma.TicketWhereInput {
     const where: Prisma.TicketWhereInput = {
       organizationId: orgId,
-      ...(query.status && { status: query.status as TicketStatus }),
+      // #80 R6.1: con un solo estado, la misma igualdad de antes; con varios, `in`.
+      ...(query.status &&
+        query.status.length > 0 && {
+          status:
+            query.status.length === 1
+              ? (query.status[0] as TicketStatus)
+              : { in: query.status as TicketStatus[] },
+        }),
       ...(query.clientId && { clientId: query.clientId }),
       ...(query.projectId && { projectId: query.projectId }),
       ...(query.createdByUserId && { createdByUserId: query.createdByUserId }),
@@ -492,6 +613,7 @@ export class TicketService {
     //     OR: "titulo coincide O id coincide O tiene deadline" → el buscador
     //     quedaba anulado y aparecían tickets que no coincidían con el texto.
     //     Metiéndolo en `AND` los dos filtros vuelven a ser independientes.
+    const and: Prisma.TicketWhereInput[] = [];
     if (query.slaOutcome?.length) {
       const clauseFor = (outcome: SlaOutcome): Prisma.TicketWhereInput => {
         switch (outcome) {
@@ -516,10 +638,17 @@ export class TicketService {
         }
       };
       const clauses = query.slaOutcome.map(clauseFor);
-      where.AND = [
-        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
-        clauses.length === 1 ? clauses[0] : { OR: clauses },
-      ];
+      and.push(clauses.length === 1 ? clauses[0] : { OR: clauses });
+    }
+
+    // #80 R6.2 (D9): la asignación también va en el `AND`, por el mismo motivo: no pisa el `OR` del
+    // buscador ni la clave `task` de `assigneeId`.
+    if (query.assignment) {
+      and.push(ASSIGNMENT_WHERE[query.assignment]);
+    }
+
+    if (and.length > 0) {
+      where.AND = and;
     }
 
     // Overshoot (feature #12): filtro nativo sobre la columna generada

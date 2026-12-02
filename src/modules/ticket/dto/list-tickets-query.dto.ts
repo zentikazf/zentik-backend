@@ -1,4 +1,5 @@
 import {
+  ArrayNotEmpty,
   IsArray,
   IsDateString,
   IsEnum,
@@ -88,11 +89,39 @@ export enum SlaOutcome {
   NO_SLA = 'NO_SLA',
 }
 
+/**
+ * #80 R6.2: asignación del ticket. Un ticket está asignado si su tarea tiene al menos un asignado; sin
+ * tarea, o con la tarea sin asignados, está sin asignar.
+ */
+export enum TicketAssignmentFilter {
+  UNASSIGNED = 'UNASSIGNED',
+  ASSIGNED = 'ASSIGNED',
+}
+
 export class ListTicketsQueryDto {
-  @ApiPropertyOptional({ enum: TicketStatusDto })
+  /**
+   * #80 R6.1: uno o varios estados en CSV (`status=OPEN,IN_PROGRESS`), como `criticality`. Un solo valor
+   * funciona como antes. El vacío sigue siendo 400, como cuando era un valor único.
+   */
+  @ApiPropertyOptional({
+    isArray: true,
+    enum: TicketStatusDto,
+    description: 'Filtrar por uno o varios estados (CSV)',
+  })
   @IsOptional()
-  @IsEnum(TicketStatusDto, { message: 'El estado no es valido' })
-  status?: TicketStatusDto;
+  @Transform(toArray)
+  @IsArray()
+  @ArrayNotEmpty({ message: 'El estado no es valido' })
+  @IsEnum(TicketStatusDto, { each: true, message: 'El estado no es valido' })
+  status?: TicketStatusDto[];
+
+  @ApiPropertyOptional({
+    enum: TicketAssignmentFilter,
+    description: 'Filtrar por asignación: sin asignar o asignados',
+  })
+  @IsOptional()
+  @IsEnum(TicketAssignmentFilter, { message: 'assignment debe ser UNASSIGNED o ASSIGNED' })
+  assignment?: TicketAssignmentFilter;
 
   @ApiPropertyOptional({
     default: 1,

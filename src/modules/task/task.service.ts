@@ -473,7 +473,11 @@ export class TaskService {
       !(task as any).originalEstimate;
 
     const oldData = { status: task.status, priority: task.priority, title: task.title };
-    const transitionRef: { ticket: { id: string; title: string; projectId: string; clientId: string } | null } = { ticket: null };
+    const transitionRef: {
+      ticket: { id: string; title: string; projectId: string; clientId: string } | null;
+      // #80 R5.9: el ticket de la tarea, si cambiaron sus asignados.
+      assignedTicketId: string | null;
+    } = { ticket: null, assignedTicketId: null };
 
     const updated = await this.prisma.$transaction(async (tx) => {
       // Build update payload
@@ -586,13 +590,19 @@ export class TaskService {
             data: dto.assigneeIds.map((uid) => ({ taskId, userId: uid })),
             skipDuplicates: true,
           });
+        }
 
+        const linkedTicket = await tx.ticket.findUnique({
+          where: { taskId },
+          select: { id: true, status: true, firstResponseAt: true, title: true, projectId: true, clientId: true },
+        });
+        // #80 R5.9: asignar o quitar asignados cambia la asignación del ticket. Se avisa después del commit.
+        if (linkedTicket) {
+          transitionRef.assignedTicketId = linkedTicket.id;
+        }
+
+        if (dto.assigneeIds.length > 0) {
           // Auto-transition: Ticket OPEN → IN_PROGRESS when task gets assignees
-          const linkedTicket = await tx.ticket.findUnique({
-            where: { taskId },
-            select: { id: true, status: true, firstResponseAt: true, title: true, projectId: true, clientId: true },
-          });
-
           if (linkedTicket && linkedTicket.status === 'OPEN') {
             await tx.ticket.update({
               where: { id: linkedTicket.id },
@@ -646,6 +656,20 @@ export class TaskService {
         status: 'IN_PROGRESS',
         projectId: transitionRef.ticket.projectId,
         clientId: transitionRef.ticket.clientId,
+        // #80 R5.9: sin la org, el gateway lo descartaba y la bandeja no se enteraba.
+        organizationId: task.project.organizationId,
+      });
+    }
+
+    // #80 R5.9: la bandeja y sus contadores se enteran del cambio de asignados hecho desde el kanban.
+    // Sin `newAssigneeId` a propósito: el aviso "Te asignaron un ticket" (listener de notificaciones) es
+    // del flujo de un solo responsable del ticket, y desde el kanban nunca salió.
+    if (transitionRef.assignedTicketId) {
+      this.eventEmitter.emit('ticket.assigned', {
+        ...domainEvent('ticket.assigned', 'ticket', transitionRef.assignedTicketId, task.project.organizationId, userId),
+        ticketId: transitionRef.assignedTicketId,
+        taskId,
+        organizationId: task.project.organizationId,
       });
     }
 
