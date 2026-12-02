@@ -87,27 +87,37 @@ describe('TicketService — gate por categoría del outbox (feature #13)', () =>
 
     // $transaction: ejecutamos el callback con un tx mockeado para recorrer el
     // cuerpo real (incluido el gate del enqueueTx).
-    prisma.$transaction.mockImplementation(async (cb: unknown) => {
-      const tx = mockDeep<Prisma.TransactionClient>();
-      tx.task.aggregate.mockResolvedValue({ _max: { position: 0 } } as never);
-      tx.boardColumn.findFirst.mockResolvedValue(null as never);
-      tx.task.create.mockResolvedValue({ id: 'task-1' } as never);
-      tx.channel.create.mockResolvedValue({ id: 'channel-1' } as never);
-      // generateTicketNumber: count + findFirst (sin colisión → primer candidato).
-      tx.ticket.count.mockResolvedValue(0 as never);
-      tx.ticket.findFirst.mockResolvedValue(null as never);
-      tx.ticket.create.mockResolvedValue({
-        id: CREATED_TICKET_ID,
-        project: { id: PROJECT_ID, name: 'Proyecto Demo' },
-        client: { id: CLIENT_ID, name: 'Cliente Demo' },
-        task: { id: 'task-1', title: 't', status: 'BACKLOG' },
-        channel: { id: 'channel-1', name: 'c' },
-        categoryConfig: null,
-      } as never);
-      lastTx = tx; // los tests inspeccionan los args del ticket.create
-      return (cb as (t: Prisma.TransactionClient) => Promise<unknown>)(tx);
-    });
+    prisma.$transaction.mockImplementation(async (cb: unknown) => runInTx(buildTx(), cb));
   });
+
+  /**
+   * Un tx mockeado del camino feliz. `lastNumber` es el número más alto ya emitido hoy (#77 R10.3); sin él,
+   * todavía no hay tickets con el prefijo de hoy.
+   */
+  function buildTx(lastNumber: string | null = null): DeepMockProxy<Prisma.TransactionClient> {
+    const tx = mockDeep<Prisma.TransactionClient>();
+    tx.task.aggregate.mockResolvedValue({ _max: { position: 0 } } as never);
+    tx.boardColumn.findFirst.mockResolvedValue(null as never);
+    tx.task.create.mockResolvedValue({ id: 'task-1' } as never);
+    tx.channel.create.mockResolvedValue({ id: 'channel-1' } as never);
+    // generateTicketNumber: findFirst del número más alto con el prefijo de hoy.
+    tx.ticket.findFirst.mockResolvedValue((lastNumber ? { ticketNumber: lastNumber } : null) as never);
+    tx.ticket.create.mockResolvedValue({
+      id: CREATED_TICKET_ID,
+      project: { id: PROJECT_ID, name: 'Proyecto Demo' },
+      client: { id: CLIENT_ID, name: 'Cliente Demo' },
+      task: { id: 'task-1', title: 't', status: 'BACKLOG' },
+      channel: { id: 'channel-1', name: 'c' },
+      categoryConfig: null,
+    } as never);
+    return tx;
+  }
+
+  /** Corre el cuerpo de una `$transaction` sobre `tx`, como Prisma. */
+  function runInTx(tx: DeepMockProxy<Prisma.TransactionClient>, cb: unknown): Promise<unknown> {
+    lastTx = tx; // los tests inspeccionan los args del ticket.create
+    return (cb as (t: Prisma.TransactionClient) => Promise<unknown>)(tx);
+  }
 
   function makeDto(category: TicketCategoryDto): CreateAdminTicketDto {
     return {
@@ -392,6 +402,86 @@ describe('TicketService — gate por categoría del outbox (feature #13)', () =>
       // …pero no hay cliente declarando nada
       expect(data).not.toHaveProperty('reportedTicketTypeId');
       expect(data).not.toHaveProperty('reportedCriticality');
+    });
+  });
+
+  // ── #77 R10.3: número de ticket ───────────────────────────────────────────
+  describe('#77 R10.3 — si el número de ticket choca, el alta se reintenta', () => {
+    /** La violación de unicidad que devuelve Prisma; `target` viene como lista de columnas o como nombre del índice. */
+    function uniqueViolation(target: string[] | string) {
+      return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { target },
+      });
+    }
+
+    /** Cada `$transaction`, en orden, corre sobre el tx que sigue de `txs`. */
+    function transactionsOn(...txs: DeepMockProxy<Prisma.TransactionClient>[]) {
+      for (const tx of txs) prisma.$transaction.mockImplementationOnce(async (cb: unknown) => runInTx(tx, cb));
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-15T15:00:00Z')); // 15/07 12:00 en Paraguay
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('un alta normal corre una sola transacción y sale con el primer número del día', async () => {
+      const tx = buildTx();
+      transactionsOn(tx);
+
+      const ticket = await service.createTicket(ORG_ID, makeDto(TicketCategoryDto.SUPPORT_REQUEST), CREATED_BY);
+
+      expect(ticket.id).toBe(CREATED_TICKET_ID);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(tx.ticket.create.mock.calls[0][0].data).toMatchObject({ ticketNumber: '20260715-001' });
+    });
+
+    it('el choque: el primer intento falla por unicidad y el segundo sale con el siguiente número', async () => {
+      const first = buildTx();
+      first.ticket.create.mockRejectedValue(uniqueViolation(['organization_id', 'ticket_number']));
+      const second = buildTx('20260715-001'); // el otro alta ya se guardó con el -001
+      transactionsOn(first, second);
+
+      const ticket = await service.createTicket(ORG_ID, makeDto(TicketCategoryDto.SUPPORT_REQUEST), CREATED_BY);
+
+      expect(ticket.id).toBe(CREATED_TICKET_ID);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+      expect(first.ticket.create.mock.calls[0][0].data).toMatchObject({ ticketNumber: '20260715-001' });
+      expect(second.ticket.create.mock.calls[0][0].data).toMatchObject({ ticketNumber: '20260715-002' });
+      // El aviso al outbox sale una sola vez, por el alta que quedó.
+      expect(outbox.enqueueTx).toHaveBeenCalledTimes(1);
+    });
+
+    it('si choca en el intento y en los 5 reintentos, da un 409 TICKET_NUMBER_CONFLICT, no un 500', async () => {
+      const txs = Array.from({ length: 6 }, () => {
+        const tx = buildTx();
+        tx.ticket.create.mockRejectedValue(uniqueViolation('tickets_organization_id_ticket_number_key'));
+        return tx;
+      });
+      transactionsOn(...txs);
+
+      const error = await service
+        .createTicket(ORG_ID, makeDto(TicketCategoryDto.SUPPORT_REQUEST), CREATED_BY)
+        .catch((e: unknown) => e);
+
+      expect(error).toMatchObject({ code: 'TICKET_NUMBER_CONFLICT', statusCode: 409 });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(6);
+    });
+
+    it('otra violación de unicidad no es del número: no se reintenta y sale tal cual', async () => {
+      const tx = buildTx();
+      const channelConflict = uniqueViolation(['channel_id']);
+      tx.ticket.create.mockRejectedValue(channelConflict);
+      transactionsOn(tx);
+
+      await expect(
+        service.createTicket(ORG_ID, makeDto(TicketCategoryDto.SUPPORT_REQUEST), CREATED_BY),
+      ).rejects.toBe(channelConflict);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
   });
 });

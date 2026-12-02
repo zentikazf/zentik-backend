@@ -31,7 +31,6 @@ import { TicketClassificationGuardService } from './ticket-classification-guard.
 import { SlaResolverService } from '../sla/sla-resolver.service';
 import {
   businessDateTime,
-  businessDayRange,
   businessTodayKey,
   rangeEnd,
   rangeStart,
@@ -40,40 +39,66 @@ import {
 /**
  * Generates a sequential ticket number per org: YYYYMMDD-NNN
  *
- * #77 R2: el día y el conteo son los de Paraguay, no los del servidor (UTC): un ticket de las 22:30 lleva la
- * fecha de hoy. La noche del cambio, si el código viejo ya emitió el número, el sondeo toma el siguiente libre.
+ * #77 R2: el día es el de Paraguay, no el del servidor (UTC): un ticket de las 22:30 lleva la fecha de hoy.
+ * #77 R10.3: el número sigue al sufijo más alto ya emitido con el prefijo de hoy, no a la cantidad de tickets del
+ * día: la noche del deploy, el código viejo ya emitió números con este prefijo antes de las 00:00 de Paraguay.
+ * Con el formato NNN el orden del texto es el de los números. Si dos altas simultáneas calculan el mismo número, la
+ * unicidad de la base rebota la segunda y `withTicketNumberRetry` la vuelve a correr.
  */
 export async function generateTicketNumber(
   tx: {
     ticket: {
-      count: (args: any) => Promise<number>;
-      findFirst: (args: any) => Promise<any>;
+      findFirst(args: Prisma.TicketFindFirstArgs): Promise<{ ticketNumber: string | null } | null>;
     };
   },
   organizationId: string,
 ): Promise<string> {
-  const today = businessTodayKey();
-  const dateStr = today.replace(/-/g, '');
-
-  const countToday = await tx.ticket.count({
-    where: {
-      organizationId,
-      createdAt: businessDayRange(today, today),
-    },
+  const prefix = `${businessTodayKey().replace(/-/g, '')}-`;
+  const last = await tx.ticket.findFirst({
+    where: { organizationId, ticketNumber: { startsWith: prefix } },
+    orderBy: { ticketNumber: 'desc' },
+    select: { ticketNumber: true },
   });
+  const lastSuffix = last?.ticketNumber ? Number(last.ticketNumber.slice(prefix.length)) : 0;
+  return `${prefix}${String(lastSuffix + 1).padStart(3, '0')}`;
+}
 
-  for (let offset = 0; offset < 10; offset++) {
-    const candidate = `${dateStr}-${String(countToday + 1 + offset).padStart(3, '0')}`;
-    const exists = await tx.ticket.findFirst({
-      where: { organizationId, ticketNumber: candidate },
-      select: { id: true },
-    });
-    if (!exists) return candidate;
+/** #77 R10.3: reintentos de un alta cuyo número de ticket chocó; después, 409. */
+const TICKET_NUMBER_RETRIES = 5;
+
+/**
+ * #77 R10.3 — ¿el error es la unicidad del número de ticket (`tickets_organization_id_ticket_number_key`)? Acepta los
+ * dos formatos de `meta.target`, el nombre del índice o la lista de columnas, como `isInvoiceNumberConflict`.
+ */
+export function isTicketNumberConflict(e: unknown): boolean {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== 'P2002') return false;
+  const target = (e.meta as { target?: string[] | string } | undefined)?.target;
+  const hay = Array.isArray(target) ? target.join(',') : target ?? '';
+  return hay.toLowerCase().replace(/_/g, '').includes('ticketnumber');
+}
+
+/**
+ * #77 R10.3 — abre la transacción del alta de un ticket y, si el número choca con otra alta simultánea, la vuelve a
+ * abrir entera, hasta 5 veces; después, un 409 claro en vez de un 500.
+ *
+ * El reintento va POR FUERA de la transacción, como el número de factura (`client-billing`): en Postgres un INSERT que
+ * falla deja abortada la transacción interactiva, y todo lo que siga en ella falla. Cada vuelta crea de nuevo la
+ * tarea, el canal y el ticket, y `generateTicketNumber` relee el más alto, ya con el de la otra alta.
+ */
+export async function withTicketNumberRetry<T>(
+  prisma: Pick<PrismaService, '$transaction'>,
+  body: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  for (let retry = 0; ; retry++) {
+    try {
+      return await prisma.$transaction(body);
+    } catch (e) {
+      if (!isTicketNumberConflict(e)) throw e;
+      if (retry >= TICKET_NUMBER_RETRIES) {
+        throw new AppException('No se pudo asignar número de ticket, reintentá', 'TICKET_NUMBER_CONFLICT', 409);
+      }
+    }
   }
-
-  throw new Error(
-    `No se pudo generar un numero de ticket unico para la organizacion ${organizationId}`,
-  );
 }
 
 /**
@@ -1683,7 +1708,8 @@ export class TicketService {
     // #50 (D8/R4.3): bandera fuera de la tx; el aviso al dispatcher va post-commit.
     let outboxEnqueued = false;
 
-    const ticket = await this.prisma.$transaction(async (tx) => {
+    // #77 R10.3: si el número de ticket choca con otra alta simultánea, se reabre la transacción entera.
+    const ticket = await withTicketNumberRetry(this.prisma, async (tx) => {
       // Ticket relacionado (feature #11): si viene relatedTicketId, validar que
       // exista y pertenezca al MISMO cliente; si no, 400. Dentro de la tx para
       // consistencia con la creación.

@@ -96,20 +96,30 @@ describe('PortalService.createTicket (feature #42 — Fase 2)', () => {
     criticalityConfig.getClientVisible.mockResolvedValue([]);
     criticalityConfig.getDefault.mockResolvedValue(TicketCriticality.MEDIUM);
 
-    prisma.$transaction.mockImplementation(async (cb: unknown) => {
-      const tx = mockDeep<Prisma.TransactionClient>();
-      tx.task.aggregate.mockResolvedValue({ _max: { position: 0 } } as never);
-      tx.boardColumn.findFirst.mockResolvedValue(null as never);
-      tx.task.create.mockResolvedValue({ id: 'task-1' } as never);
-      tx.channel.create.mockResolvedValue({ id: 'channel-1' } as never);
-      // generateTicketNumber: count + findFirst (sin colisión → primer candidato).
-      tx.ticket.count.mockResolvedValue(0 as never);
-      tx.ticket.findFirst.mockResolvedValue(null as never);
-      tx.ticket.create.mockResolvedValue({ id: 'ticket-1' } as never);
-      lastTx = tx;
-      return (cb as (t: Prisma.TransactionClient) => Promise<unknown>)(tx);
-    });
+    prisma.$transaction.mockImplementation(async (cb: unknown) => runInTx(buildTx(), cb));
   });
+
+  /**
+   * Un tx mockeado del camino feliz. `lastNumber` es el número más alto ya emitido hoy (#77 R10.3); sin él,
+   * todavía no hay tickets con el prefijo de hoy.
+   */
+  function buildTx(lastNumber: string | null = null): DeepMockProxy<Prisma.TransactionClient> {
+    const tx = mockDeep<Prisma.TransactionClient>();
+    tx.task.aggregate.mockResolvedValue({ _max: { position: 0 } } as never);
+    tx.boardColumn.findFirst.mockResolvedValue(null as never);
+    tx.task.create.mockResolvedValue({ id: 'task-1' } as never);
+    tx.channel.create.mockResolvedValue({ id: 'channel-1' } as never);
+    // generateTicketNumber: findFirst del número más alto con el prefijo de hoy.
+    tx.ticket.findFirst.mockResolvedValue((lastNumber ? { ticketNumber: lastNumber } : null) as never);
+    tx.ticket.create.mockResolvedValue({ id: 'ticket-1' } as never);
+    return tx;
+  }
+
+  /** Corre el cuerpo de una `$transaction` sobre `tx`, como Prisma. */
+  function runInTx(tx: DeepMockProxy<Prisma.TransactionClient>, cb: unknown): Promise<unknown> {
+    lastTx = tx;
+    return (cb as (t: Prisma.TransactionClient) => Promise<unknown>)(tx);
+  }
 
   describe('validación server-side (no confiar en el front)', () => {
     it('rechaza una criticidad que NO está marcada clientVisible', async () => {
@@ -348,6 +358,38 @@ describe('PortalService.createTicket (feature #42 — Fase 2)', () => {
         slaSource: 'CONTRACT',
         ticketTypeId: 'type-1',
       });
+    });
+  });
+
+  describe('#77 R10.3 — si el número de ticket choca, el alta se reintenta', () => {
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-15T15:00:00Z')); // 15/07 12:00 en Paraguay
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('el choque: el primer intento falla por unicidad del número y el segundo sale con el siguiente', async () => {
+      const first = buildTx();
+      first.ticket.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+          meta: { target: ['organization_id', 'ticket_number'] },
+        }),
+      );
+      const second = buildTx('20260715-001'); // la otra alta ya se guardó con el -001
+      prisma.$transaction
+        .mockImplementationOnce(async (cb: unknown) => runInTx(first, cb))
+        .mockImplementationOnce(async (cb: unknown) => runInTx(second, cb));
+
+      const ticket = await service.createTicket(USER, PROJECT, makeDto());
+
+      expect(ticket.id).toBe('ticket-1');
+      expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+      expect(first.ticket.create.mock.calls[0][0].data).toMatchObject({ ticketNumber: '20260715-001' });
+      expect(second.ticket.create.mock.calls[0][0].data).toMatchObject({ ticketNumber: '20260715-002' });
     });
   });
 });
