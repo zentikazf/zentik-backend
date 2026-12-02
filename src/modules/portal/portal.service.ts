@@ -13,7 +13,7 @@ import { domainEvent } from '../../common/events/domain-event.helper';
 import { CreateTicketDto } from '../ticket/dto/create-ticket.dto';
 import { AuditService } from '../audit/audit.service';
 import { calculateBusinessDeadline, parseBusinessDays } from '../sla/sla.util';
-import { generateTicketNumber } from '../ticket/ticket.service';
+import { generateTicketNumber, withTicketNumberRetry } from '../ticket/ticket.service';
 import { FileService } from '../file/file.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { OutboxService } from '../sync/outbox.service';
@@ -605,7 +605,8 @@ export class PortalService {
     // serviría — si revierte, la fila desaparece con ella y no hay nada que drenar.
     let outboxEnqueued = false;
 
-    const ticket = await this.prisma.$transaction(async (tx) => {
+    // #77 R10.3: si el número de ticket choca con otra alta simultánea, se reabre la transacción entera.
+    const ticket = await withTicketNumberRetry(this.prisma, async (tx) => {
       // Ticket relacionado (feature #11): si viene relatedTicketId, validar que
       // exista y pertenezca al MISMO cliente del user; si no, 400. Dentro de la tx
       // para consistencia con la creación.

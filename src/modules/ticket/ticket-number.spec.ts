@@ -1,69 +1,71 @@
 import { generateTicketNumber } from './ticket.service';
 
 /**
- * #77 R2 / R9.1.2 — el número de ticket usa el día de Paraguay.
+ * #77 R2 / R9.1.2 / R10.3 — el número de ticket usa el día de Paraguay y sigue al más alto ya emitido.
  *
  * `generateTicketNumber` lo comparten las dos altas, la del admin (`ticket.service.ts`) y la del portal
  * (`portal.service.ts`). Jest corre con TZ=UTC, como Railway: desde las 21:00 de Paraguay el día del servidor ya
- * es el siguiente. Prisma no participa: el `tx` es un doble con `count` y `findFirst`.
+ * es el siguiente. Prisma no participa: el `tx` es un doble que responde sobre una tabla en memoria.
  */
-describe('generateTicketNumber — día de Paraguay (#77 R2)', () => {
+describe('generateTicketNumber — día de Paraguay (#77 R2, R10.3)', () => {
   const ORG_ID = 'org-1';
 
-  /** `count` devuelve los tickets del día; `findFirst` encuentra los números de `taken`. */
-  function txWith(countToday: number, taken: string[] = []) {
+  interface IssuedTicket {
+    organizationId: string;
+    ticketNumber: string;
+  }
+
+  /** Doble de `tx.ticket` sobre `issued`: el más alto con el prefijo, por orden de texto, como Postgres. */
+  function txWith(issued: IssuedTicket[]) {
     return {
       ticket: {
-        count: jest.fn().mockResolvedValue(countToday),
-        findFirst: jest.fn(async (args: { where: { ticketNumber: string } }) =>
-          taken.includes(args.where.ticketNumber) ? { id: `id-${args.where.ticketNumber}` } : null,
-        ),
+        findFirst: jest.fn(async (args: { where: { organizationId: string; ticketNumber: { startsWith: string } } }) => {
+          const { organizationId, ticketNumber } = args.where;
+          const highest = issued
+            .filter((t) => t.organizationId === organizationId && t.ticketNumber.startsWith(ticketNumber.startsWith))
+            .sort((a, b) => b.ticketNumber.localeCompare(a.ticketNumber))[0];
+          return highest ? { ticketNumber: highest.ticketNumber } : null;
+        }),
       },
     };
+  }
+
+  /** `count` tickets de `organizationId` con el prefijo `prefix`: -001, -002… */
+  function issue(prefix: string, count: number, organizationId = ORG_ID): IssuedTicket[] {
+    return Array.from({ length: count }, (_, i) => ({
+      organizationId,
+      ticketNumber: `${prefix}-${String(i + 1).padStart(3, '0')}`,
+    }));
   }
 
   afterEach(() => {
     jest.useRealTimers();
   });
 
-  it('R2.1 — un ticket del 15/07 a las 22:30 de Paraguay sale 20260715-… y cuenta los tickets del 15 de Paraguay', async () => {
+  it('R2.1 — un ticket del 15/07 a las 22:30 de Paraguay sale 20260715-… y sigue a los del 15 de esa organización', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-07-16T01:30:00Z'));
-    const tx = txWith(4);
+    const tx = txWith([
+      ...issue('20260715', 4),
+      ...issue('20260715', 9, 'org-2'), // otra organización: no cuenta
+    ]);
 
     await expect(generateTicketNumber(tx, ORG_ID)).resolves.toBe('20260715-005');
-    expect(tx.ticket.count).toHaveBeenCalledWith({
-      where: {
-        organizationId: ORG_ID,
-        createdAt: { gte: new Date('2026-07-15T03:00:00.000Z'), lte: new Date('2026-07-16T02:59:59.999Z') },
-      },
-    });
   });
 
-  it('R2.1 — a las 00:30 del 16/07 de Paraguay ya es el 16, y la secuencia cuenta desde esas 00:00', async () => {
+  it('R2.1 — a las 00:30 del 16/07 de Paraguay ya es el 16, y la secuencia empieza de nuevo', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-07-16T03:30:00Z'));
-    const tx = txWith(0);
+    const tx = txWith(issue('20260715', 4));
 
     await expect(generateTicketNumber(tx, ORG_ID)).resolves.toBe('20260716-001');
-    expect(tx.ticket.count).toHaveBeenCalledWith({
-      where: {
-        organizationId: ORG_ID,
-        createdAt: { gte: new Date('2026-07-16T03:00:00.000Z'), lte: new Date('2026-07-17T02:59:59.999Z') },
-      },
-    });
   });
 
-  it('R2.2 / R2.3 — la noche del cambio no falla: si el código viejo ya emitió el número, toma el siguiente libre', async () => {
-    // El código viejo numeró con el día UTC dos tickets de las 22:00 y las 23:00 del 14 (Paraguay): 20260715-001
-    // y -002. Hoy, 15 de Paraguay, ya hay dos (-003 y -004). El conteo del 15 da 2, así que el primer candidato
-    // (-003) está tomado: el sondeo que ya existe sigue hasta el primero libre.
-    jest.useFakeTimers().setSystemTime(new Date('2026-07-15T15:00:00Z'));
-    const tx = txWith(2, ['20260715-001', '20260715-002', '20260715-003', '20260715-004']);
+  it('R10.3 — la noche del deploy: con 12 tickets ya emitidos con el prefijo de hoy, el siguiente sale -013', async () => {
+    // El código viejo numeró con el día UTC los tickets del 15 de 21:00 a 24:00 de Paraguay (00:00Z–03:00Z del
+    // 16): -001 a -012 con el prefijo del 16. Hoy, 16 de Paraguay a las 10:00, ninguno se creó en el día de
+    // Paraguay, pero el número sigue al más alto con el prefijo.
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-16T13:00:00Z'));
+    const tx = txWith(issue('20260716', 12));
 
-    await expect(generateTicketNumber(tx, ORG_ID)).resolves.toBe('20260715-005');
-    expect(tx.ticket.findFirst.mock.calls.map(([args]) => args.where.ticketNumber)).toEqual([
-      '20260715-003',
-      '20260715-004',
-      '20260715-005',
-    ]);
+    await expect(generateTicketNumber(tx, ORG_ID)).resolves.toBe('20260716-013');
   });
 });

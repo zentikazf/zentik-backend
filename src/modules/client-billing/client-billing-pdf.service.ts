@@ -27,6 +27,20 @@ export function fmtMoney(amount: string | null | undefined, currency: string): s
   }).format(num);
 }
 
+/**
+ * Horas como el `formatHours` del front (zentik/src/lib/utils.ts): bajo una hora en minutos
+ * ("45 min"), horas justas ("2 h") y horas con minutos ("1:34 h"), redondeado al minuto. El signo
+ * menos va en ASCII porque Helvetica (WinAnsi) no tiene el U+2212 que usa la UI.
+ */
+export function fmtHours(hours: number): string {
+  const total = Math.round(Math.abs(hours * 60));
+  const sign = hours < 0 && total > 0 ? '-' : '';
+  if (total < 60) return `${sign}${total} min`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${sign}${h}${m > 0 ? `:${String(m).padStart(2, '0')}` : ''} h`;
+}
+
 /** Fecha de un INSTANTE en la zona del negocio: '28 jul 2026' (evita el day-shift por TZ). */
 export function fmtDateAsuncion(date: Date | null | undefined): string {
   if (!date) return '—';
@@ -178,7 +192,7 @@ export function buildInvoiceModel(input: {
         .map((t) => ({
           concepto: t.task?.title ?? t.note ?? '—',
           tipo: t.type === 'LOAN' ? 'Fuera de cupo' : 'Soporte',
-          horas: `${t.hours.toFixed(2)}h`,
+          horas: fmtHours(t.hours),
           tarifa: fmtMoney(t.priceRate, currency),
           monto: fmtMoney(t.priceAmount, currency),
         }));
@@ -186,7 +200,7 @@ export function buildInvoiceModel(input: {
         label: g.label,
         showHeader: multi,
         subtotal: fmtMoney(g.subtotal, currency),
-        horas: `${g.horas.toFixed(2)}h`,
+        horas: fmtHours(g.horas),
         lines,
       };
     })
@@ -225,7 +239,7 @@ export function buildInvoiceModel(input: {
           }
         : null,
     groups,
-    totalHoras: `${cycle.totalHours.toFixed(2)}h`,
+    totalHoras: fmtHours(cycle.totalHours),
     totalMonto: fmtMoney(cycle.totalAmount, currency),
     // #63: sale del ESTAMPADO del ciclo, no de ningún recálculo. `totalMonto` sigue siendo
     //   `cycle.totalAmount` — lo que el cliente paga — y con IVA se cumple `subtotal + IVA = TOTAL`
@@ -299,7 +313,7 @@ export function buildCreditNoteModel(input: CreditNoteModelInput): InvoiceModel 
     b.lines.push({
       concepto: l.description ?? '—',
       tipo: 'Crédito',
-      horas: `${(-l.hours).toFixed(2)}h`, // NEGATIVO (presentación)
+      horas: fmtHours(-l.hours), // NEGATIVO (presentación)
       tarifa: fmtMoney(l.priceRate != null ? l.priceRate.toString() : null, currency),
       monto: fmtMoney(l.priceAmount.negated().toString(), currency), // NEGATIVO
     });
@@ -314,7 +328,7 @@ export function buildCreditNoteModel(input: CreditNoteModelInput): InvoiceModel 
       label: key === 'sin-fecha' ? 'Sin fecha' : monthLabelEs(key),
       showHeader: multi,
       subtotal: fmtMoney(b.subtotal.negated().toString(), currency), // NEGATIVO
-      horas: `${(-b.horas).toFixed(2)}h`,
+      horas: fmtHours(-b.horas),
       lines: b.lines,
     };
   });
@@ -341,7 +355,7 @@ export function buildCreditNoteModel(input: CreditNoteModelInput): InvoiceModel 
     cutoffLabel: null,
     cancelled: null, // D3: sin banda ANULADA en v1
     groups,
-    totalHoras: `${creditNote.totalHours.toFixed(2)}h`, // ya NEGATIVO
+    totalHoras: fmtHours(creditNote.totalHours), // ya NEGATIVO
     totalMonto: fmtMoney(creditNote.totalAmount.toString(), currency), // ya NEGATIVO
     // #63: mismo bloque de tres líneas que la factura, con los montos ya negativos de la tabla. La NC
     //   hereda el IVA de la factura acreditada, así que su PDF desglosa exactamente lo que se devuelve.
