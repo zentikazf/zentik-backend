@@ -13,7 +13,11 @@ import { AppException } from '../../common/filters/app-exception';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
 import { CreateAdminTicketDto } from './dto/create-admin-ticket.dto';
 import { CloseTicketDto } from './dto/close-ticket.dto';
-import { ListTicketsQueryDto, SlaOutcome } from './dto/list-tickets-query.dto';
+import {
+  ListTicketsQueryDto,
+  SlaOutcome,
+  TicketAssignmentFilter,
+} from './dto/list-tickets-query.dto';
 import { CreateCategoryConfigDto, UpdateCategoryConfigDto } from './dto/create-category-config.dto';
 import { UpsertSlaConfigDto } from './dto/upsert-sla-config.dto';
 import { UpsertBusinessHoursDto } from './dto/upsert-business-hours.dto';
@@ -214,6 +218,17 @@ const TICKET_CLASSIFICATION_INCLUDE = {
   },
   categoryConfig: { select: { id: true, name: true, criticality: true } },
 } satisfies Prisma.TicketInclude;
+
+/**
+ * #80 R6.2: filtro de asignación de la lista, el CSV y los contadores. Un ticket está asignado si su tarea
+ * tiene al menos un asignado. Los dos valores se complementan: todo ticket es uno u otro.
+ */
+const ASSIGNMENT_WHERE: Record<TicketAssignmentFilter, Prisma.TicketWhereInput> = {
+  [TicketAssignmentFilter.UNASSIGNED]: {
+    OR: [{ taskId: null }, { task: { is: { assignments: { none: {} } } } }],
+  },
+  [TicketAssignmentFilter.ASSIGNED]: { task: { is: { assignments: { some: {} } } } },
+};
 
 // ─── Mapping: estado del ticket → estado del task en kanban ────────────
 function mapTicketStatusToTaskStatus(
@@ -451,7 +466,14 @@ export class TicketService {
   private buildOrgTicketsWhere(orgId: string, query: ListTicketsQueryDto): Prisma.TicketWhereInput {
     const where: Prisma.TicketWhereInput = {
       organizationId: orgId,
-      ...(query.status && { status: query.status as TicketStatus }),
+      // #80 R6.1: con un solo estado, la misma igualdad de antes; con varios, `in`.
+      ...(query.status &&
+        query.status.length > 0 && {
+          status:
+            query.status.length === 1
+              ? (query.status[0] as TicketStatus)
+              : { in: query.status as TicketStatus[] },
+        }),
       ...(query.clientId && { clientId: query.clientId }),
       ...(query.projectId && { projectId: query.projectId }),
       ...(query.createdByUserId && { createdByUserId: query.createdByUserId }),
@@ -492,6 +514,7 @@ export class TicketService {
     //     OR: "titulo coincide O id coincide O tiene deadline" → el buscador
     //     quedaba anulado y aparecían tickets que no coincidían con el texto.
     //     Metiéndolo en `AND` los dos filtros vuelven a ser independientes.
+    const and: Prisma.TicketWhereInput[] = [];
     if (query.slaOutcome?.length) {
       const clauseFor = (outcome: SlaOutcome): Prisma.TicketWhereInput => {
         switch (outcome) {
@@ -516,10 +539,17 @@ export class TicketService {
         }
       };
       const clauses = query.slaOutcome.map(clauseFor);
-      where.AND = [
-        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
-        clauses.length === 1 ? clauses[0] : { OR: clauses },
-      ];
+      and.push(clauses.length === 1 ? clauses[0] : { OR: clauses });
+    }
+
+    // #80 R6.2 (D9): la asignación también va en el `AND`, por el mismo motivo: no pisa el `OR` del
+    // buscador ni la clave `task` de `assigneeId`.
+    if (query.assignment) {
+      and.push(ASSIGNMENT_WHERE[query.assignment]);
+    }
+
+    if (and.length > 0) {
+      where.AND = and;
     }
 
     // Overshoot (feature #12): filtro nativo sobre la columna generada
