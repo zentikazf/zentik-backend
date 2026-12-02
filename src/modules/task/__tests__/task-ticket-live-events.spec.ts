@@ -130,6 +130,23 @@ describe('TaskService.updateTask — eventos en vivo del ticket (#80 R5.9)', () 
     ]);
   });
 
+  it('como antes: asignar pasa el ticket Nuevo a En curso con su primera respuesta; quitar todos no lo mueve', async () => {
+    given({ status: 'OPEN' });
+    await service.updateTask(TASK_ID, { assigneeIds: ['user-2'] }, ACTOR, ORG_ID);
+
+    expect(prisma.ticket.update).toHaveBeenCalledTimes(1);
+    expect(prisma.ticket.update).toHaveBeenCalledWith({
+      where: { id: TICKET_ID },
+      data: { status: 'IN_PROGRESS', firstResponseAt: expect.any(Date) },
+    });
+
+    prisma.ticket.update.mockClear();
+    given({ status: 'OPEN' });
+    await service.updateTask(TASK_ID, { assigneeIds: [] }, ACTOR, ORG_ID);
+
+    expect(prisma.ticket.update).not.toHaveBeenCalled();
+  });
+
   it('una tarea sin ticket no emite eventos de ticket', async () => {
     given(null);
 
