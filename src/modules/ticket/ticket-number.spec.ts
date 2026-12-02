@@ -15,17 +15,29 @@ describe('generateTicketNumber — día de Paraguay (#77 R2, R10.3)', () => {
     ticketNumber: string;
   }
 
-  /** Doble de `tx.ticket` sobre `issued`: el más alto con el prefijo, por orden de texto, como Postgres. */
+  /**
+   * Doble de `tx.ticket` sobre `issued`, como Postgres: filtra por organización y prefijo, ordena según
+   * `orderBy.ticketNumber` (orden de texto) y devuelve la primera fila. Sin `orderBy`, la primera de la tabla.
+   */
   function txWith(issued: IssuedTicket[]) {
     return {
       ticket: {
-        findFirst: jest.fn(async (args: { where: { organizationId: string; ticketNumber: { startsWith: string } } }) => {
-          const { organizationId, ticketNumber } = args.where;
-          const highest = issued
-            .filter((t) => t.organizationId === organizationId && t.ticketNumber.startsWith(ticketNumber.startsWith))
-            .sort((a, b) => b.ticketNumber.localeCompare(a.ticketNumber))[0];
-          return highest ? { ticketNumber: highest.ticketNumber } : null;
-        }),
+        findFirst: jest.fn(
+          async (args: {
+            where: { organizationId: string; ticketNumber: { startsWith: string } };
+            orderBy?: { ticketNumber?: 'asc' | 'desc' };
+          }) => {
+            const { organizationId, ticketNumber } = args.where;
+            const direction = args.orderBy?.ticketNumber;
+            const rows = issued.filter(
+              (t) => t.organizationId === organizationId && t.ticketNumber.startsWith(ticketNumber.startsWith),
+            );
+            if (direction) {
+              rows.sort((a, b) => (direction === 'asc' ? 1 : -1) * a.ticketNumber.localeCompare(b.ticketNumber));
+            }
+            return rows[0] ? { ticketNumber: rows[0].ticketNumber } : null;
+          },
+        ),
       },
     };
   }
