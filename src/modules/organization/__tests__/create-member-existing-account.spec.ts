@@ -29,6 +29,29 @@ const VICTIM_EMAIL = 'victima@zentikk.test';
 const VICTIM_PASSWORD = 'clave-de-siempre';
 const CHOSEN_PASSWORD = 'clave-del-atacante';
 
+const ACCOUNT_WRITES = [
+  'create',
+  'createMany',
+  'createManyAndReturn',
+  'update',
+  'updateMany',
+  'upsert',
+  'delete',
+  'deleteMany',
+] as const;
+const USER_WRITES = ['update', 'updateMany', 'upsert'] as const;
+const RAW_SQL = ['$executeRaw', '$executeRawUnsafe', '$queryRaw', '$queryRawUnsafe'] as const;
+
+/** Los metodos de Prisma que podrian pisar la clave o `mustChangePassword` y que se llamaron. */
+function credentialWrites(prisma: DeepMockProxy<PrismaService>): string[] {
+  const calls: [string, number][] = [
+    ...ACCOUNT_WRITES.map((m): [string, number] => [`account.${m}`, prisma.account[m].mock.calls.length]),
+    ...USER_WRITES.map((m): [string, number] => [`user.${m}`, prisma.user[m].mock.calls.length]),
+    ...RAW_SQL.map((m): [string, number] => [m, prisma[m].mock.calls.length]),
+  ];
+  return calls.filter(([, n]) => n > 0).map(([name]) => name);
+}
+
 interface StoredUser {
   id: string;
   email: string;
@@ -220,9 +243,9 @@ describe('OrgMembershipService.createMember — cuenta existente (#82)', () => {
 
       expect(store.hashOf(victimId)).toBe(hashBefore);
       expect(store.userByEmail(VICTIM_EMAIL)!.mustChangePassword).toBe(false);
-      expect(prisma.account.updateMany).not.toHaveBeenCalled();
-      expect(prisma.account.create).not.toHaveBeenCalled();
-      expect(prisma.user.update).not.toHaveBeenCalled();
+      // El store solo simula algunos metodos. Cualquier otra escritura (account.update, upsert, SQL crudo...)
+      // pisaria la clave en la DB real sin que el hash del store cambie: se exige que no haya ninguna.
+      expect(credentialWrites(prisma)).toEqual([]);
     });
 
     it('S1: la respuesta no trae temporaryPassword y crea solo la membresia con el rol pedido', async () => {
