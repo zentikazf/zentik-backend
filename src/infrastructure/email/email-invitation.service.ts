@@ -6,6 +6,7 @@ import {
   welcomeEmail,
   verifyEmailTemplate,
   teamInviteEmail,
+  existingAccountInviteEmail,
   clientUserEmail,
   clientSubUserEmail,
   passwordResetEmail,
@@ -62,6 +63,26 @@ export class EmailInvitationService {
     this.dispatcher.dispatch({
       to: params.email,
       subject: `Invitacion al equipo de ${params.organizationName}`,
+      html,
+    });
+  }
+
+  /** #82 S2: tell an existing account it was added to an org; it logs in with its usual password. */
+  async sendExistingAccountInviteEmail(params: {
+    email: string;
+    invitedByName: string;
+    organizationName: string;
+    roleName: string;
+  }) {
+    const html = existingAccountInviteEmail({
+      invitedByName: params.invitedByName,
+      organizationName: params.organizationName,
+      roleName: params.roleName,
+      loginUrl: `${this.config.webUrl}/login`,
+    });
+    this.dispatcher.dispatch({
+      to: params.email,
+      subject: `Te sumaron a ${params.organizationName}`,
       html,
     });
   }

@@ -231,78 +231,66 @@ export class OrgMembershipService {
 
     const email = dto.email.toLowerCase();
 
-    let user = await this.prisma.user.findUnique({ where: { email } });
+    const existingUser = await this.prisma.user.findUnique({ where: { email } });
 
-    const tempPassword = dto.password || randomBytes(6).toString('base64url');
-    let isNewUser = false;
-
-    if (user) {
+    // #82 — Una cuenta que ya existe conserva sus credenciales: solo se le crea la membresia.
+    // Antes se le pisaba la contrasena con `dto.password` (o con una temporal que volvia en la
+    // respuesta), y cualquier Owner de su org personal —el registro es publico— tomaba la cuenta de
+    // otro usuario conociendo su email. Por eso aca no hay clave temporal ni activacion: el aviso le
+    // dice que entre con su email y su contrasena de siempre (S2).
+    if (existingUser) {
       const existingMember = await this.prisma.organizationMember.findUnique({
-        where: { organizationId_userId: { organizationId: orgId, userId: user.id } },
+        where: { organizationId_userId: { organizationId: orgId, userId: existingUser.id } },
       });
       if (existingMember) {
         throw new AppException('Este usuario ya es miembro de la organización', 'ALREADY_MEMBER', 409);
       }
 
-      const hashedPassword = await bcrypt.hash(tempPassword, 12);
-      await this.prisma.$transaction([
-        this.prisma.account.updateMany({
-          where: { userId: user.id, providerId: 'credential' },
-          data: { password: hashedPassword },
-        }),
-        this.prisma.user.update({
-          where: { id: user.id },
-          data: { mustChangePassword: true },
-        }),
+      const member = await this.addMember(orgId, existingUser, role, createdById);
+
+      const [org, inviter] = await Promise.all([
+        this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
+        this.prisma.user.findUnique({ where: { id: createdById }, select: { name: true } }),
       ]);
-    } else {
-      isNewUser = true;
-      const hashedPassword = await bcrypt.hash(tempPassword, 12);
-      const emailEnabled = this.emailInvitationService.isEnabled;
-      user = await this.prisma.$transaction(async (tx) => {
-        const newUser = await tx.user.create({
-          data: {
-            email,
-            name: dto.name,
-            emailVerified: !emailEnabled,
-            onboardingCompleted: true,
-            mustChangePassword: true,
-          },
-        });
-        await tx.account.create({
-          data: {
-            userId: newUser.id,
-            accountId: newUser.id,
-            providerId: 'credential',
-            password: hashedPassword,
-          },
-        });
-        return newUser;
+      this.emailInvitationService.sendExistingAccountInviteEmail({
+        email: existingUser.email,
+        invitedByName: inviter?.name || 'El equipo',
+        organizationName: org?.name || 'la organizacion',
+        roleName: role.name,
+      }).catch((err) => {
+        this.logger.error(`Failed to send existing-account invite email to ${existingUser.email}`, err);
       });
+
+      // Sin `activationMode`: a una cuenta existente no se le activa nada. `isNewUser: false` es lo
+      // que la UI usa para decir "ya tenia cuenta: entra con su contrasena de siempre".
+      return { member, temporaryPassword: undefined, activationMode: undefined, isNewUser: false };
     }
 
-    const member = await this.prisma.organizationMember.create({
-      data: {
-        organizationId: orgId,
-        userId: user.id,
-        roleId: dto.roleId,
-      },
-      include: {
-        user: { select: { id: true, name: true, email: true } },
-        role: { select: { id: true, name: true } },
-      },
+    const tempPassword = dto.password || randomBytes(6).toString('base64url');
+    const hashedPassword = await bcrypt.hash(tempPassword, 12);
+    const emailEnabled = this.emailInvitationService.isEnabled;
+    const user = await this.prisma.$transaction(async (tx) => {
+      const newUser = await tx.user.create({
+        data: {
+          email,
+          name: dto.name,
+          emailVerified: !emailEnabled,
+          onboardingCompleted: true,
+          mustChangePassword: true,
+        },
+      });
+      await tx.account.create({
+        data: {
+          userId: newUser.id,
+          accountId: newUser.id,
+          providerId: 'credential',
+          password: hashedPassword,
+        },
+      });
+      return newUser;
     });
 
-    this.logger.log(`Member created: ${user.email} in org ${orgId} by ${createdById}`);
-    this.eventEmitter.emit('organization.member.joined', {
-      ...domainEvent('organization.member.joined', 'organization', orgId, orgId, createdById, {
-        userName: user.name,
-        userEmail: user.email,
-        roleName: role.name,
-      }),
-      organizationId: orgId,
-      userId: user.id,
-    });
+    const member = await this.addMember(orgId, user, role, createdById);
 
     // Resolver org para nombre del header en email
     const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } });
@@ -341,8 +329,41 @@ export class OrgMembershipService {
       // Solo expone tempPassword en UI cuando el link de activacion NO se envio
       temporaryPassword: activationMode === 'temp-password' && !dto.password ? tempPassword : undefined,
       activationMode,
-      isNewUser,
+      isNewUser: true,
     };
+  }
+
+  /** Crea la membresia y avisa `organization.member.joined`. No toca usuario ni credenciales. */
+  private async addMember(
+    orgId: string,
+    user: { id: string; name: string; email: string },
+    role: { id: string; name: string },
+    createdById: string,
+  ) {
+    const member = await this.prisma.organizationMember.create({
+      data: {
+        organizationId: orgId,
+        userId: user.id,
+        roleId: role.id,
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        role: { select: { id: true, name: true } },
+      },
+    });
+
+    this.logger.log(`Member created: ${user.email} in org ${orgId} by ${createdById}`);
+    this.eventEmitter.emit('organization.member.joined', {
+      ...domainEvent('organization.member.joined', 'organization', orgId, orgId, createdById, {
+        userName: user.name,
+        userEmail: user.email,
+        roleName: role.name,
+      }),
+      organizationId: orgId,
+      userId: user.id,
+    });
+
+    return member;
   }
 
   /**

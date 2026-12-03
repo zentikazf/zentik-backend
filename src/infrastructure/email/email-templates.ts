@@ -75,17 +75,40 @@ export function teamInviteEmail(params: {
   loginUrl: string;
 }): string {
   return layout(`
-<h2 style="margin:0 0 16px;font-size:18px;color:#1e293b">Te invitaron a ${params.organizationName}</h2>
+<h2 style="margin:0 0 16px;font-size:18px;color:#1e293b">Te invitaron a ${escapeHtml(params.organizationName)}</h2>
 <p style="color:#475569;font-size:14px;line-height:1.6;margin:0 0 16px">
-  <strong>${params.invitedByName}</strong> te invito a unirte al equipo como <strong>${params.roleName}</strong>.
+  <strong>${escapeHtml(params.invitedByName)}</strong> te invito a unirte al equipo como <strong>${escapeHtml(params.roleName)}</strong>.
 </p>
 <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:0 0 16px">
   <p style="margin:0 0 8px;color:#475569;font-size:13px">Tus credenciales temporales:</p>
   <p style="margin:0;color:#1e293b;font-size:14px"><strong>Email:</strong> el correo donde recibiste este mensaje</p>
-  <p style="margin:4px 0 0;color:#1e293b;font-size:14px"><strong>Contrasena temporal:</strong> <code style="background:#e2e8f0;padding:2px 6px;border-radius:4px;font-size:13px">${params.temporaryPassword}</code></p>
+  <p style="margin:4px 0 0;color:#1e293b;font-size:14px"><strong>Contrasena temporal:</strong> <code style="background:#e2e8f0;padding:2px 6px;border-radius:4px;font-size:13px">${escapeHtml(params.temporaryPassword)}</code></p>
 </div>
 <p style="color:#ef4444;font-size:12px;margin:0 0 8px">Se te pedira cambiar la contrasena en tu primer inicio de sesion.</p>
 ${button('Aceptar invitacion', params.loginUrl)}
+  `);
+}
+
+/**
+ * #82 S2 — aviso a una cuenta que YA existia y que suman a una organizacion. No lleva ninguna clave:
+ * la persona entra con su email y su contrasena de siempre. Los nombres se escapan porque los elige
+ * quien invita, y la organizacion puede ser ajena a la persona.
+ */
+export function existingAccountInviteEmail(params: {
+  invitedByName: string;
+  organizationName: string;
+  roleName: string;
+  loginUrl: string;
+}): string {
+  return layout(`
+<h2 style="margin:0 0 16px;font-size:18px;color:#1e293b">Te sumaron a ${escapeHtml(params.organizationName)}</h2>
+<p style="color:#475569;font-size:14px;line-height:1.6;margin:0 0 16px">
+  <strong>${escapeHtml(params.invitedByName)}</strong> te sumó al equipo como <strong>${escapeHtml(params.roleName)}</strong>.
+</p>
+<p style="color:#475569;font-size:14px;line-height:1.6;margin:0 0 8px">
+  Ya tenés cuenta en Zentikk: entrá con tu email y tu contraseña de siempre. No necesitás una contraseña nueva.
+</p>
+${button('Iniciar sesión', params.loginUrl)}
   `);
 }
 
@@ -97,15 +120,15 @@ export function clientUserEmail(params: {
   portalUrl: string;
 }): string {
   return layout(`
-<h2 style="margin:0 0 16px;font-size:18px;color:#1e293b">Acceso al Portal de ${params.organizationName}</h2>
+<h2 style="margin:0 0 16px;font-size:18px;color:#1e293b">Acceso al Portal de ${escapeHtml(params.organizationName)}</h2>
 <p style="color:#475569;font-size:14px;line-height:1.6;margin:0 0 16px">
-  Se creo una cuenta de acceso al portal de clientes para <strong>${params.clientName}</strong>.
+  Se creo una cuenta de acceso al portal de clientes para <strong>${escapeHtml(params.clientName)}</strong>.
   Desde el portal puedes ver el progreso de tus proyectos, crear tickets de soporte y comunicarte con el equipo.
 </p>
 <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:0 0 16px">
   <p style="margin:0 0 8px;color:#475569;font-size:13px">Tus credenciales:</p>
-  <p style="margin:0;color:#1e293b;font-size:14px"><strong>Email:</strong> ${params.email}</p>
-  <p style="margin:4px 0 0;color:#1e293b;font-size:14px"><strong>Contrasena:</strong> <code style="background:#e2e8f0;padding:2px 6px;border-radius:4px;font-size:13px">${params.temporaryPassword}</code></p>
+  <p style="margin:0;color:#1e293b;font-size:14px"><strong>Email:</strong> ${escapeHtml(params.email)}</p>
+  <p style="margin:4px 0 0;color:#1e293b;font-size:14px"><strong>Contrasena:</strong> <code style="background:#e2e8f0;padding:2px 6px;border-radius:4px;font-size:13px">${escapeHtml(params.temporaryPassword)}</code></p>
 </div>
 ${button('Acceder al Portal', params.portalUrl)}
 <p style="color:#94a3b8;font-size:12px;margin:16px 0 0">Te recomendamos cambiar tu contrasena despues del primer ingreso.</p>
@@ -179,14 +202,14 @@ export function clientSubUserEmail(params: {
   portalUrl: string;
 }): string {
   return layout(`
-<h2 style="margin:0 0 16px;font-size:18px;color:#1e293b">Invitacion al Portal — ${params.organizationName}</h2>
+<h2 style="margin:0 0 16px;font-size:18px;color:#1e293b">Invitacion al Portal — ${escapeHtml(params.organizationName)}</h2>
 <p style="color:#475569;font-size:14px;line-height:1.6;margin:0 0 16px">
-  Fuiste agregado como usuario de <strong>${params.clientName}</strong> en la plataforma de ${params.organizationName}.
+  Fuiste agregado como usuario de <strong>${escapeHtml(params.clientName)}</strong> en la plataforma de ${escapeHtml(params.organizationName)}.
 </p>
 <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:0 0 16px">
   <p style="margin:0 0 8px;color:#475569;font-size:13px">Tus credenciales:</p>
-  <p style="margin:0;color:#1e293b;font-size:14px"><strong>Email:</strong> ${params.email}</p>
-  <p style="margin:4px 0 0;color:#1e293b;font-size:14px"><strong>Contrasena temporal:</strong> <code style="background:#e2e8f0;padding:2px 6px;border-radius:4px;font-size:13px">${params.temporaryPassword}</code></p>
+  <p style="margin:0;color:#1e293b;font-size:14px"><strong>Email:</strong> ${escapeHtml(params.email)}</p>
+  <p style="margin:4px 0 0;color:#1e293b;font-size:14px"><strong>Contrasena temporal:</strong> <code style="background:#e2e8f0;padding:2px 6px;border-radius:4px;font-size:13px">${escapeHtml(params.temporaryPassword)}</code></p>
 </div>
 <p style="color:#ef4444;font-size:12px;margin:0 0 8px">Deberas cambiar la contrasena en tu primer inicio de sesion.</p>
 ${button('Acceder al Portal', params.portalUrl)}
