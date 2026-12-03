@@ -60,6 +60,15 @@ export class TicketsGateway implements OnGatewayConnection, OnGatewayDisconnect 
   @WebSocketServer()
   server: Server;
 
+  /**
+   * Autenticacion en curso por socket (B3 #80). Nest llama a handleConnection sin
+   * esperarla y el cliente recibe `connect` en el acto, asi que un
+   * `tickets:join-org` puede llegar antes de que la sesion este en el socket. Los
+   * handlers la esperan en assertLiveSession. WeakMap y no `client.data`: `data` es
+   * lo que viaja en fetchSockets(), y la entrada se libera sola con el socket.
+   */
+  private readonly authInFlight = new WeakMap<Socket, Promise<void>>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
@@ -106,6 +115,9 @@ export class TicketsGateway implements OnGatewayConnection, OnGatewayDisconnect 
    * una excepcion de DB en isSessionLive devuelve true (no corta).
    */
   private async assertLiveSession(client: Socket): Promise<boolean> {
+    // Espera la autenticacion en curso (B3 #80). Si fallo, el socket sigue sin
+    // sessionId y el handler responde "Sesión expirada", como antes.
+    await this.authInFlight.get(client)?.catch(() => undefined);
     const sessionId = client.data?.sessionId as string | undefined;
     if (!sessionId) return false;
     const live = await this.sessionValidity.isSessionLive(sessionId);
@@ -134,7 +146,13 @@ export class TicketsGateway implements OnGatewayConnection, OnGatewayDisconnect 
     return undefined;
   }
 
-  async handleConnection(client: Socket) {
+  handleConnection(client: Socket): Promise<void> {
+    const auth = this.authenticate(client);
+    this.authInFlight.set(client, auth);
+    return auth;
+  }
+
+  private async authenticate(client: Socket): Promise<void> {
     const token =
       client.handshake.auth?.token ||
       client.handshake.headers?.authorization ||
