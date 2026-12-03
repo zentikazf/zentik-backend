@@ -129,16 +129,36 @@ describe('TicketsGateway — join-org y autenticacion en curso (B3 #80)', () => 
       expect(client.disconnect).not.toHaveBeenCalled();
     });
 
-    it('handshake mal formado (token no string) → sigue respondiendo "Sesión expirada", sin sala', async () => {
+    it('handshake mal formado (token no string) → INVALID_SESSION + desconecta, sin rechazar la promesa ni entrar a la sala', async () => {
+      // Una promesa rechazada en handleConnection la descarta Nest → unhandledRejection
+      // → main.ts hace process.exit(1). Tiene que resolver siempre.
       const client = makeConnectingClient({ token: 123 });
 
       const connecting = gateway.handleConnection(client);
       const ack = gateway.handleJoinOrg(client, { orgId: ORG_ID });
-      await connecting.catch(() => undefined);
 
+      await expect(connecting).resolves.toBeUndefined();
       await expect(ack).resolves.toEqual({ success: false, error: 'Sesión expirada' });
+      expect(client.emit).toHaveBeenCalledWith('auth:error', { code: 'INVALID_SESSION' });
+      expect(client.disconnect).toHaveBeenCalledWith(true);
       expect(client.join).not.toHaveBeenCalled();
+      expect(prisma.session.findFirst).not.toHaveBeenCalled();
       expect(prisma.organizationMember.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('error inesperado al autenticar → SERVER_ERROR + desconecta, sin rechazar la promesa', async () => {
+      const client = makeConnectingClient();
+      // Fuerza un throw fuera del try de authenticate (handshake ausente).
+      (client as unknown as { handshake: undefined }).handshake = undefined;
+
+      const connecting = gateway.handleConnection(client);
+      const ack = gateway.handleJoinOrg(client, { orgId: ORG_ID });
+
+      await expect(connecting).resolves.toBeUndefined();
+      await expect(ack).resolves.toEqual({ success: false, error: 'Sesión expirada' });
+      expect(client.emit).toHaveBeenCalledWith('auth:error', { code: 'SERVER_ERROR' });
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(client.join).not.toHaveBeenCalled();
     });
   });
 

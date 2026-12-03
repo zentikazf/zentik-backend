@@ -112,9 +112,9 @@ export class ChatGateway
    * corte. FAIL-OPEN: una excepcion de DB en isSessionLive devuelve true (no corta).
    */
   private async assertLiveSession(client: Socket): Promise<boolean> {
-    // Espera la autenticacion en curso (B3 #80). Si fallo, el socket sigue sin
-    // sessionId y el handler responde "Sesión expirada", como antes.
-    await this.authInFlight.get(client)?.catch(() => undefined);
+    // Espera la autenticacion en curso (B3 #80). Nunca rechaza: si fallo, el socket
+    // sigue sin sessionId y el handler responde "Sesión expirada", como antes.
+    await this.authInFlight.get(client);
     const sessionId = client.data?.sessionId as string | undefined;
     if (!sessionId) return false;
     const live = await this.sessionValidity.isSessionLive(sessionId);
@@ -125,8 +125,15 @@ export class ChatGateway
     return live;
   }
 
+  /**
+   * La promesa NUNCA rechaza: Nest la descarta sin esperarla, y un rechazo llega a
+   * `unhandledRejection`, donde main.ts hace process.exit(1) y se cae el backend.
+   */
   handleConnection(client: Socket): Promise<void> {
-    const auth = this.authenticate(client);
+    const auth = this.authenticate(client).catch((error) => {
+      this.logger.error(`Error inesperado autenticando ${client.id}`, error as Error);
+      this.rejectAuth(client, 'SERVER_ERROR');
+    });
     this.authInFlight.set(client, auth);
     return auth;
   }
@@ -142,6 +149,13 @@ export class ChatGateway
         `Cliente ${client.id} rechazado: sin token de autenticacion`,
       );
       this.rejectAuth(client, 'NO_TOKEN');
+      return;
+    }
+
+    // El handshake lo arma el cliente: `auth.token` puede venir con cualquier tipo.
+    if (typeof token !== 'string') {
+      this.logger.warn(`Cliente ${client.id} rechazado: token mal formado`);
+      this.rejectAuth(client, 'INVALID_SESSION');
       return;
     }
 
