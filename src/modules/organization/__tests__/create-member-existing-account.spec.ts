@@ -146,6 +146,7 @@ describe('OrgMembershipService.createMember — cuenta existente (#82)', () => {
   let prisma: DeepMockProxy<PrismaService>;
   let onboarding: DeepMockProxy<OnboardingService>;
   let sendTeamInviteEmail: jest.Mock;
+  let sendExistingAccountInviteEmail: jest.Mock;
   let emailEnabled: boolean;
   let service: OrgMembershipService;
   let auth: AuthService;
@@ -155,13 +156,15 @@ describe('OrgMembershipService.createMember — cuenta existente (#82)', () => {
     prisma = mockDeep<PrismaService>();
     onboarding = mockDeep<OnboardingService>();
     sendTeamInviteEmail = jest.fn().mockResolvedValue(undefined);
+    sendExistingAccountInviteEmail = jest.fn().mockResolvedValue(undefined);
     emailEnabled = true;
-    // Cast puntual: solo se usan `isEnabled` y `sendTeamInviteEmail` de este servicio.
+    // Cast puntual: solo se usan `isEnabled` y los dos mails de invitacion de este servicio.
     const email = {
       get isEnabled() {
         return emailEnabled;
       },
       sendTeamInviteEmail,
+      sendExistingAccountInviteEmail,
     } as unknown as EmailInvitationService;
 
     const orgService = mockDeep<OrganizationService>();
@@ -250,6 +253,22 @@ describe('OrgMembershipService.createMember — cuenta existente (#82)', () => {
       expect(onboarding.createActivation).not.toHaveBeenCalled();
       expect(sendTeamInviteEmail).not.toHaveBeenCalled();
     });
+
+    it('S2: le avisa "te sumaron a <org>" para que entre con su cuenta de siempre, sin ninguna clave', async () => {
+      await invite();
+
+      // `toHaveBeenCalledWith` con el objeto exacto: si el aviso llevara una clave, no matchea.
+      expect(sendExistingAccountInviteEmail).toHaveBeenCalledTimes(1);
+      expect(sendExistingAccountInviteEmail).toHaveBeenCalledWith({
+        email: VICTIM_EMAIL,
+        invitedByName: 'atacante',
+        organizationName: 'Org del Atacante',
+        roleName: ROLE.name,
+      });
+      expect(JSON.stringify(sendExistingAccountInviteEmail.mock.calls)).not.toMatch(
+        new RegExp(`${CHOSEN_PASSWORD}|Tmp12345|password`, 'i'),
+      );
+    });
   });
 
   it('ya es miembro de esta org → 409 ALREADY_MEMBER y la contrasena queda igual (comportamiento previo)', async () => {
@@ -266,6 +285,7 @@ describe('OrgMembershipService.createMember — cuenta existente (#82)', () => {
     expect((err as AppException).code).toBe('ALREADY_MEMBER');
     expect(store.hashOf(victim.id)).toBe(hashBefore);
     expect(await login(VICTIM_EMAIL, VICTIM_PASSWORD)).toBe(`OK ${VICTIM_EMAIL}`);
+    expect(sendExistingAccountInviteEmail).not.toHaveBeenCalled();
   });
 });
 
@@ -273,6 +293,7 @@ describe('OrgMembershipService.createMember — usuario nuevo sigue igual (#82, 
   let prisma: DeepMockProxy<PrismaService>;
   let onboarding: DeepMockProxy<OnboardingService>;
   let sendTeamInviteEmail: jest.Mock;
+  let sendExistingAccountInviteEmail: jest.Mock;
   let emailEnabled: boolean;
   let service: OrgMembershipService;
   let auth: AuthService;
@@ -283,13 +304,15 @@ describe('OrgMembershipService.createMember — usuario nuevo sigue igual (#82, 
     prisma = mockDeep<PrismaService>();
     onboarding = mockDeep<OnboardingService>();
     sendTeamInviteEmail = jest.fn().mockResolvedValue(undefined);
+    sendExistingAccountInviteEmail = jest.fn().mockResolvedValue(undefined);
     emailEnabled = true;
-    // Cast puntual: solo se usan `isEnabled` y `sendTeamInviteEmail` de este servicio.
+    // Cast puntual: solo se usan `isEnabled` y los dos mails de invitacion de este servicio.
     const email = {
       get isEnabled() {
         return emailEnabled;
       },
       sendTeamInviteEmail,
+      sendExistingAccountInviteEmail,
     } as unknown as EmailInvitationService;
     const orgService = mockDeep<OrganizationService>();
     orgService.findById.mockResolvedValue({ id: ORG } as never);
@@ -328,6 +351,7 @@ describe('OrgMembershipService.createMember — usuario nuevo sigue igual (#82, 
       expect.objectContaining({ userId: user.id, userEmail: NEW_EMAIL, organizationName: 'Org del Atacante' }),
     );
     expect(sendTeamInviteEmail).not.toHaveBeenCalled();
+    expect(sendExistingAccountInviteEmail).not.toHaveBeenCalled();
   });
 
   it('sin clave y con el correo caido: devuelve la clave temporal, entra con ella y la manda por mail', async () => {
@@ -345,6 +369,7 @@ describe('OrgMembershipService.createMember — usuario nuevo sigue igual (#82, 
     expect(sendTeamInviteEmail).toHaveBeenCalledWith(
       expect.objectContaining({ email: NEW_EMAIL, temporaryPassword: res.temporaryPassword, roleName: ROLE.name }),
     );
+    expect(sendExistingAccountInviteEmail).not.toHaveBeenCalled();
   });
 
   it('con dto.password: entra con esa clave, no hay activacion y la respuesta no la repite', async () => {
@@ -360,6 +385,7 @@ describe('OrgMembershipService.createMember — usuario nuevo sigue igual (#82, 
     expect(await canLogin('clave-elegida-1')).toBe(true);
     expect(onboarding.createActivation).not.toHaveBeenCalled();
     expect(sendTeamInviteEmail).toHaveBeenCalledWith(expect.objectContaining({ temporaryPassword: 'clave-elegida-1' }));
+    expect(sendExistingAccountInviteEmail).not.toHaveBeenCalled();
   });
 });
 

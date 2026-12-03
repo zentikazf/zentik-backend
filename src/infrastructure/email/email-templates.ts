@@ -89,6 +89,29 @@ ${button('Aceptar invitacion', params.loginUrl)}
   `);
 }
 
+/**
+ * #82 S2 — aviso a una cuenta que YA existia y que suman a una organizacion. No lleva ninguna clave:
+ * la persona entra con su email y su contrasena de siempre. Los nombres se escapan porque los elige
+ * quien invita, y la organizacion puede ser ajena a la persona.
+ */
+export function existingAccountInviteEmail(params: {
+  invitedByName: string;
+  organizationName: string;
+  roleName: string;
+  loginUrl: string;
+}): string {
+  return layout(`
+<h2 style="margin:0 0 16px;font-size:18px;color:#1e293b">Te sumaron a ${escapeHtml(params.organizationName)}</h2>
+<p style="color:#475569;font-size:14px;line-height:1.6;margin:0 0 16px">
+  <strong>${escapeHtml(params.invitedByName)}</strong> te sumó al equipo como <strong>${escapeHtml(params.roleName)}</strong>.
+</p>
+<p style="color:#475569;font-size:14px;line-height:1.6;margin:0 0 8px">
+  Ya tenés cuenta en Zentikk: entrá con tu email y tu contraseña de siempre. No necesitás una contraseña nueva.
+</p>
+${button('Iniciar sesión', params.loginUrl)}
+  `);
+}
+
 export function clientUserEmail(params: {
   clientName: string;
   organizationName: string;

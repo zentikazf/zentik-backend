@@ -236,8 +236,8 @@ export class OrgMembershipService {
     // #82 — Una cuenta que ya existe conserva sus credenciales: solo se le crea la membresia.
     // Antes se le pisaba la contrasena con `dto.password` (o con una temporal que volvia en la
     // respuesta), y cualquier Owner de su org personal —el registro es publico— tomaba la cuenta de
-    // otro usuario conociendo su email. Por eso aca no hay clave temporal, ni activacion, ni mail con
-    // clave: la persona entra con su email y su contrasena de siempre.
+    // otro usuario conociendo su email. Por eso aca no hay clave temporal ni activacion: el aviso le
+    // dice que entre con su email y su contrasena de siempre (S2).
     if (existingUser) {
       const existingMember = await this.prisma.organizationMember.findUnique({
         where: { organizationId_userId: { organizationId: orgId, userId: existingUser.id } },
@@ -247,6 +247,20 @@ export class OrgMembershipService {
       }
 
       const member = await this.addMember(orgId, existingUser, role, createdById);
+
+      const [org, inviter] = await Promise.all([
+        this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
+        this.prisma.user.findUnique({ where: { id: createdById }, select: { name: true } }),
+      ]);
+      this.emailInvitationService.sendExistingAccountInviteEmail({
+        email: existingUser.email,
+        invitedByName: inviter?.name || 'El equipo',
+        organizationName: org?.name || 'la organizacion',
+        roleName: role.name,
+      }).catch((err) => {
+        this.logger.error(`Failed to send existing-account invite email to ${existingUser.email}`, err);
+      });
+
       // Sin `activationMode`: a una cuenta existente no se le activa nada. `isNewUser: false` es lo
       // que la UI usa para decir "ya tenia cuenta: entra con su contrasena de siempre".
       return { member, temporaryPassword: undefined, activationMode: undefined, isNewUser: false };
