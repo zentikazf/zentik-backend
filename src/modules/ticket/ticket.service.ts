@@ -34,11 +34,18 @@ import {
 import { TicketClassificationGuardService } from './ticket-classification-guard.service';
 import { SlaResolverService } from '../sla/sla-resolver.service';
 import {
+  addDays,
   businessDateTime,
   businessTodayKey,
   rangeEnd,
   rangeStart,
 } from '../../common/utils/business-time';
+import {
+  byCountThenName,
+  parseSummaryRange,
+  summarizeTickets,
+  TicketsSummary,
+} from './ticket-summary.util';
 
 /**
  * Generates a sequential ticket number per org: YYYYMMDD-NNN
@@ -254,10 +261,20 @@ function withQuery(query: ListTicketsQueryDto, patch: Partial<ListTicketsQueryDt
   );
 }
 
-/** #80 R4.5: por cantidad, de mayor a menor, y después por nombre. */
-function byCountThenName(a: { count: number; name: string }, b: { count: number; name: string }): number {
-  return b.count - a.count || a.name.localeCompare(b.name, 'es');
-}
+/** Soporte (BC3): lo que el resumen lee de cada ticket, y nada más (`SummaryTicket`). */
+const SUMMARY_TICKET_SELECT = {
+  createdAt: true,
+  status: true,
+  firstResponseAt: true,
+  resolvedAt: true,
+  responseDeadline: true,
+  resolutionDeadline: true,
+  slaResponseBreached: true,
+  slaResolutionBreached: true,
+  clientId: true,
+  client: { select: { name: true } },
+  task: { select: { assignments: { select: { user: { select: { id: true, name: true, image: true } } } } } },
+} satisfies Prisma.TicketSelect;
 
 // ─── Mapping: estado del ticket → estado del task en kanban ────────────
 function mapTicketStatusToTaskStatus(
@@ -458,10 +475,14 @@ export class TicketService {
     return { count };
   }
 
-  async getTicketStats(orgId: string) {
+  /**
+   * Totales por estado de las pestañas de la bandeja. Soporte (BC2): con los filtros de la lista, todos menos
+   * `status` (las pestañas SON el estado). Sin filtros, el `where` es `{ organizationId }`, como antes.
+   */
+  async getTicketStats(orgId: string, query: ListTicketsQueryDto = new ListTicketsQueryDto()) {
     const grouped = await this.prisma.ticket.groupBy({
       by: ['status'],
-      where: { organizationId: orgId },
+      where: this.buildOrgTicketsWhere(orgId, withQuery(query, { status: undefined })),
       _count: { _all: true },
     });
 
@@ -553,6 +574,29 @@ export class TicketService {
   }
 
   /**
+   * Soporte (BC3): el resumen de los tickets ingresados entre `createdFrom` y `createdTo`, con los filtros de la
+   * lista (el estado también; `page`, `limit` y el orden no tocan el `where`). El rango se valida antes de
+   * consultar nada. Tres consultas, siempre: los tickets, los ingresados del período anterior y los mensajes.
+   */
+  async getTicketsSummary(orgId: string, query: ListTicketsQueryDto): Promise<TicketsSummary> {
+    const range = parseSummaryRange(query.createdFrom, query.createdTo);
+    const where = this.buildOrgTicketsWhere(orgId, query);
+    // Los mismos filtros en los N días justo antes del período (N = días del período).
+    const previousWhere = this.buildOrgTicketsWhere(
+      orgId,
+      withQuery(query, { createdFrom: addDays(range.from, -range.days), createdTo: addDays(range.from, -1) }),
+    );
+
+    const [tickets, previousCreated, messages] = await Promise.all([
+      this.prisma.ticket.findMany({ where, select: SUMMARY_TICKET_SELECT }),
+      this.prisma.ticket.count({ where: previousWhere }),
+      this.prisma.message.count({ where: { channel: { is: { ticket: { is: where } } } } }),
+    ]);
+
+    return summarizeTickets(tickets, range, previousCreated, messages);
+  }
+
+  /**
    * Builder del where Prisma para el listing de tickets de la organizacion.
    * Reutilizado por getOrgTickets (paginado) y exportCsv (sin paginar).
    *
@@ -598,6 +642,13 @@ export class TicketService {
         resolvedAt: {
           ...(query.resolvedFrom && { gte: rangeStart(query.resolvedFrom) }),
           ...(query.resolvedTo && { lte: rangeEnd(query.resolvedTo) }),
+        },
+      }),
+      // Soporte (BC1): el período de ingreso, con la misma regla que el de resolución.
+      ...((query.createdFrom || query.createdTo) && {
+        createdAt: {
+          ...(query.createdFrom && { gte: rangeStart(query.createdFrom) }),
+          ...(query.createdTo && { lte: rangeEnd(query.createdTo) }),
         },
       }),
     };

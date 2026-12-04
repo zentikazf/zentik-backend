@@ -7,6 +7,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
 } from 'class-validator';
@@ -66,6 +67,13 @@ export enum OvershootBucket {
   BETWEEN_4_24H = 'BETWEEN_4_24H',
   GT_24H = 'GT_24H',
 }
+
+/**
+ * 'YYYY-MM-DD' con hora ISO opcional (THH:mm, :ss, .sss, Z o ±hh:mm). `@IsDateString` solo no alcanza:
+ * acepta formas ISO-8601 que `new Date()` no entiende ('2026-W01', '20261101', '2026-335'), que llegaban
+ * a Prisma como Invalid Date y salían como 500. Va junto a `@IsDateString`, que rechaza mes 13 u hora 25.
+ */
+const DAY_KEY_WITH_OPTIONAL_TIME = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 
 /** Rango [gte, lt?) en minutos asociado a cada bucket. */
 const OVERSHOOT_BUCKET_RANGES: Record<OvershootBucket, { gte: number; lt?: number }> = {
@@ -239,6 +247,19 @@ export class ListTicketsQueryDto {
   @IsOptional()
   @IsDateString({}, { message: 'resolvedTo debe ser una fecha ISO valida' })
   resolvedTo?: string;
+
+  /** Soporte (BC1): período de ingreso. 'YYYY-MM-DD' es un día de Paraguay; un ISO va tal cual, como resolvedFrom. */
+  @ApiPropertyOptional({ description: 'Fecha desde de ingreso (YYYY-MM-DD o ISO)' })
+  @IsOptional()
+  @IsDateString({}, { message: 'createdFrom debe ser una fecha ISO valida' })
+  @Matches(DAY_KEY_WITH_OPTIONAL_TIME, { message: 'createdFrom debe tener el formato YYYY-MM-DD, con hora ISO opcional' })
+  createdFrom?: string;
+
+  @ApiPropertyOptional({ description: 'Fecha hasta de ingreso (YYYY-MM-DD o ISO)' })
+  @IsOptional()
+  @IsDateString({}, { message: 'createdTo debe ser una fecha ISO valida' })
+  @Matches(DAY_KEY_WITH_OPTIONAL_TIME, { message: 'createdTo debe tener el formato YYYY-MM-DD, con hora ISO opcional' })
+  createdTo?: string;
 
   @ApiPropertyOptional({
     isArray: true,
