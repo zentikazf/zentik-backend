@@ -46,10 +46,11 @@ export class TicketController {
     return this.ticketService.getOpenTicketsCount(orgId);
   }
 
+  /** Soporte (BC2): con los mismos filtros que la lista, salvo el estado. */
   @Get('organizations/:orgId/tickets/stats')
-  @ApiOperation({ summary: 'Contadores de tickets por estado' })
-  getTicketStats(@Param('orgId') orgId: string) {
-    return this.ticketService.getTicketStats(orgId);
+  @ApiOperation({ summary: 'Contadores de tickets por estado, con los filtros de la lista (menos el estado)' })
+  getTicketStats(@Param('orgId') orgId: string, @Query() query: ListTicketsQueryDto) {
+    return this.ticketService.getTicketStats(orgId, query);
   }
 
   /**

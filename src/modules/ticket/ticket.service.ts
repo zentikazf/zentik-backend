@@ -458,10 +458,14 @@ export class TicketService {
     return { count };
   }
 
-  async getTicketStats(orgId: string) {
+  /**
+   * Totales por estado de las pestañas de la bandeja. Soporte (BC2): con los filtros de la lista, todos menos
+   * `status` (las pestañas SON el estado). Sin filtros, el `where` es `{ organizationId }`, como antes.
+   */
+  async getTicketStats(orgId: string, query: ListTicketsQueryDto = new ListTicketsQueryDto()) {
     const grouped = await this.prisma.ticket.groupBy({
       by: ['status'],
-      where: { organizationId: orgId },
+      where: this.buildOrgTicketsWhere(orgId, withQuery(query, { status: undefined })),
       _count: { _all: true },
     });
 
@@ -598,6 +602,13 @@ export class TicketService {
         resolvedAt: {
           ...(query.resolvedFrom && { gte: rangeStart(query.resolvedFrom) }),
           ...(query.resolvedTo && { lte: rangeEnd(query.resolvedTo) }),
+        },
+      }),
+      // Soporte (BC1): el período de ingreso, con la misma regla que el de resolución.
+      ...((query.createdFrom || query.createdTo) && {
+        createdAt: {
+          ...(query.createdFrom && { gte: rangeStart(query.createdFrom) }),
+          ...(query.createdTo && { lte: rangeEnd(query.createdTo) }),
         },
       }),
     };
