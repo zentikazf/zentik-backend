@@ -21,6 +21,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/request.interface';
 import { ForbiddenException } from '../../common/filters/app-exception';
 import { TicketCounters, TicketService } from './ticket.service';
+import { TicketsSummary } from './ticket-summary.util';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
 import { CloseTicketDto } from './dto/close-ticket.dto';
 import { ReclassifyTicketDto } from './dto/reclassify-ticket.dto';
@@ -51,6 +52,24 @@ export class TicketController {
   @ApiOperation({ summary: 'Contadores de tickets por estado, con los filtros de la lista (menos el estado)' })
   getTicketStats(@Param('orgId') orgId: string, @Query() query: ListTicketsQueryDto) {
     return this.ticketService.getTicketStats(orgId, query);
+  }
+
+  /**
+   * Soporte (BC3): el resumen de la pestaña "Resumen", solo para el cupo 1. Mismo permiso que el CSV
+   * (`manage:projects`): lo exige el backend, ocultar la pestaña en el front no es la barrera.
+   * `createdFrom` y `createdTo` son obligatorios, 'YYYY-MM-DD', con 366 días como mucho.
+   */
+  @Get('organizations/:orgId/tickets/summary')
+  @UseGuards(PermissionsGuard)
+  @Permissions('manage:projects')
+  @ApiOperation({
+    summary: 'Resumen de los tickets ingresados en un período: totales, por estado, día, cliente y asesor',
+  })
+  getTicketsSummary(
+    @Param('orgId') orgId: string,
+    @Query() query: ListTicketsQueryDto,
+  ): Promise<TicketsSummary> {
+    return this.ticketService.getTicketsSummary(orgId, query);
   }
 
   /**
