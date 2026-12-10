@@ -55,4 +55,16 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
   - The awk/sort process substitution was not checked by pipefail. The list now goes into a variable before the loop.
   - Kept as is, and noted in the workflow comment: editing a closed spec's folder in a later PR re-runs the full check. Approved text is not edited; the living spec is `capabilities/`.
   - Nine scratch-repo cases pass, including `partial`: removing only `sdd.json` lists the spec.
+- L9: commit 07d4a81. RDD review approved with no findings. The front review (review-593d3f1da342067d, slice develop..38db9c9) found one CRITICAL, R4-main-promotion-fingerprint-deadlock, and it applies to both repos:
+  - A develop→main promotion PR diffs against main, so it re-selects every spec closed on develop since the last release.
+  - Their `verdict` is bound to the code fingerprint of the commit where each spec closed, so the promotion would always fail.
+  - Fix: sdd-check runs only on PRs whose base is develop. A job skipped by `if` counts as success for required checks.
+  - Front: commit bf048ff. The correction plan was 12 lines, the actual change 8. The targeted validation approved it, and it was acknowledged.
+  - Backend: the next commit.
+- L10: advisory findings left from the front review. They concern the cto-flow checker itself, so they are owner follow-ups, not part of this change:
+  - mutable action tags (`@v4`);
+  - the gate attests itself (sdd.json is PR-controlled);
+  - the approval record is not authenticated;
+  - risk paths fail open in the checker;
+  - init can leave partial state.
 
