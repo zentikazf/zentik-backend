@@ -70,4 +70,21 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
 - L11: commit be6f131. RDD review approved and acknowledged, with one advisory from both lenses: a direct PR to main, such as a hotfix, also skipped sdd-check.
   - The next commit, in both repos, skips only the promotion: `!(github.base_ref == 'main' && github.head_ref == 'develop')`.
   - This is the last iteration on the workflow. Further advisory findings are reported, not fixed.
+- L12: the independent verifier (task-end, risk item 5). Verdict: S1, S2 and S4 PASS; S3 FAIL and S5 FAIL via S5.2; S5.5 is pending by design (T6/T7).
+  - What it re-ran:
+    - Docker: backend 1768/1768, front 134/134.
+    - pnpm 9.15.0 `--frozen-lockfile --lockfile-only` exit 0, with a negative control that exits 1.
+    - The vendored files `cmp` identical to 956b190.
+    - Detection: 15 cases.
+  - Blocker B1: memory `feedback_spec_sessions_mode.md` still said "commit/push a `develop`" in three places, against S4.
+    - Fixed in one correction batch.
+    - Recheck: `grep -n -E "push a .develop|develop, nunca main"` on that file returns nothing. The remaining matches in other memory files are history.
+  - Advisories fixed in the next commit, in both repos:
+    - A1: `git diff` follows renames, so a file moved out of a spec folder skipped that spec. Now `--no-renames`. Tested: 11 cases, including move to `capabilities/` → `beta`, and move to another spec → `beta gamma`.
+    - A3: `cancel-in-progress` now applies only to PRs, so merge runs on develop and main are not cancelled.
+  - A2 fixed in zentikk/CLAUDE.md: the PR-flow line now says sdd-check is skipped on the develop→main promotion. `chore/*` is kept next to feat/fix: it is what this change uses, and it is reported to the owner.
+  - Not done:
+    - A4: the front has no `sdd.config.json`; that matches the design, specs go in the backend.
+    - A5: `@smithy/smithy-client` 4.12.7 is deprecated; it predates this change.
+    - A6: the vendored checker reports version `unknown`; this does not affect `check`.
 

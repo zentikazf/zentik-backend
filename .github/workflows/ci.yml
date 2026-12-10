@@ -17,7 +17,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # En los PR, un push nuevo cancela el run anterior; en develop y main cada merge corre completo.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -81,7 +82,8 @@ jobs:
 
       # Una spec cuenta como tocada si el PR cambia cualquier archivo de docs/specs/<feature>/ (sdd.json,
       # el texto aprobado, verify.md...). capabilities/ es la living spec, no una feature.
-      # Falla cerrado: si git diff falla, o un nombre de feature no es válido, el job falla.
+      # Falla cerrado: si git diff falla, o un nombre de feature no es válido, el job falla. --no-renames:
+      # un archivo movido fuera de la carpeta de una spec cuenta también para la carpeta de origen.
       # Si el PR borra la carpeta entera de una spec, se avisa y no se chequea; si la carpeta queda sin
       # sdd.json, el check falla. Editar después la carpeta de una spec ya cerrada vuelve a correr el check
       # completo: el texto aprobado no se toca; lo vivo está en capabilities/.
@@ -91,7 +93,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          changed=$(git diff --name-only "origin/$BASE_REF...HEAD" -- docs/specs/)
+          changed=$(git diff --name-only --no-renames "origin/$BASE_REF...HEAD" -- docs/specs/)
           names=$(printf '%s\n' "$changed" | awk -F/ 'NF >= 4 && $3 != "capabilities" { print $3 }' | sort -u)
           features=""
           while IFS= read -r f; do
