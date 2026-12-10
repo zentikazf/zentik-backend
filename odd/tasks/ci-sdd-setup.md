@@ -90,4 +90,13 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
 - L13: commits ea56a8d (backend) and 8ce8b9b (front). Both RDD reviews were approved and acknowledged, with one advisory: with a per-ref group, a pending push run can still be replaced by a newer one, so "cada merge corre completo" was not true.
   - Fix, in the next commit: the concurrency group is the ref for PRs and the commit SHA for pushes, with `cancel-in-progress: true`.
   - This is the last workflow change. Later advisories are reported to the owner, not fixed here.
+- L14: commits bfdf500 (backend) and 9445ff2 (front). Both RDD reviews were approved and acknowledged.
+  - Open advisory, not fixed: with a SHA-only group for pushes, a fast-forward of develop into main (same SHA) would cancel the develop run. PR merges create a merge or squash commit with a new SHA, so the agreed flow does not reach it. The fix, if ever needed: key pushes on `ref` + `sha`.
+  - Final state:
+    - backend `chore/ci-sdd-setup` = 448f52d..bfdf500 + this ledger commit;
+    - front `chore/ci-setup` = 7fe9f88..9445ff2.
+    - Nothing is pushed.
+  - Next:
+    - T7: owner OK to push and open both PRs to develop. After the first CI run, the owner marks `test`, `build` and `sdd-check` as required checks on develop and main.
+    - T6: after the merge, a smoke run on `feat/sdd-smoke`.
 
