@@ -14,6 +14,8 @@ dist/
 .DS_Store
 Thumbs.db
 coverage/
+# Reporte JUnit de jest-junit (lo leen cto-flow evidence y el CI); se regenera en cada corrida
+junit.xml
 *.log
 npm-debug.log*
 pnpm-debug.log*

@@ -1,0 +1,40 @@
+# ci-sdd-setup
+
+Objective: turn on cto-flow SDD in Zentik, add GitHub Actions CI (tests, build, sdd-check) to zentik-backend and zentik, and move to a PR-based flow.
+Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut from develop). Delivery: single PR per repo. Runners: Jest + jest-junit (backend), node:test (front).
+
+## Specs
+
+- S1: cto-flow SDD active in Zentik: "que este activo nomas… que la ia me pueda recomendar tambien el sdd pero el correcto ya del cto-flow".
+- S2: CI with sdd-check, reusing the pedidos recipe: "la verdad que estaría bueno que agregemos el worflow de github acción, lo arme en pedidos listo para poder usarlo en la proxima, lo deje listo, aca ya vamos a utilizar".
+- S3: no more direct pushes to develop: "debemos a empezar a trabajar correctamente no como lo tenemos ahora sin PR directo a develop".
+- S4: the PR flow, approved verbatim ("esto esta correcto"):
+  - "Todo cambio va en una rama feat/* o fix/* con PR a develop, y de develop a main también por PR."
+  - "En cada PR, el CI corre tests, build y sdd-check."
+  - "Vos activás en GitHub la protección de develop y main: sin push directo y con los checks obligatorios."
+  - "Yo actualizo zentikk/CLAUDE.md y mi memoria: se termina el \"push directo a develop\"."
+- S5: the approved steps ("si porfavor"):
+  1. Point `origin/HEAD` to develop in zentik-backend and zentik.
+  2. Update zentikk/CLAUDE.md and memory with the PR flow and the cto-flow doc locations.
+  3. In zentik-backend, branch `chore/sdd-setup`: jest-junit devDependency plus `docs/specs/sdd.config.json`.
+  4. CI workflow with tests, build and sdd-check, backend first, then the front.
+  5. A full smoke run on a throwaway branch, approved by the owner in PowerShell.
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S3, S5.1 | inline | done | `git symbolic-ref refs/remotes/origin/HEAD` = `refs/remotes/origin/develop` in both repos (local ref, no commit) |
+| T2 | S1, S4, S5.2 | inline | done | zentikk/CLAUDE.md (not a git repo): cto-flow exception, PR flow, cto-flow section; memory `feedback_git_workflow` + MEMORY.md index |
+| T3 | S1, S5.3 | inline | done | jest-junit 17.0.0 added with pnpm 9.15.0 (`--lockfile-only` in a scratch copy: pnpm 9 refuses the pnpm-10 node_modules); `npx pnpm@9.15.0 install --frozen-lockfile` exit 0; `pnpm exec jest --ci --reporters=default --reporters=jest-junit`: 120 suites, 1768 tests pass, junit.xml has 1768 testcases with `file=`; junit.xml ignored |
+| T4 | S2, S4, S5.4 | inline | pending | backend: `.github/workflows/ci.yml` + vendored checker `tools/cto-flow/bin` |
+| T5 | S2, S4, S5.4 | inline | pending | front: `.github/workflows/ci.yml` + vendored checker |
+| T6 | S1, S5.5 | inline + owner | pending | smoke on `feat/sdd-smoke` cut from develop after T3/T4 are merged |
+| T7 | S4 | owner | pending | push + PRs; branch protection on develop and main with the CI checks required |
+
+## Log
+
+- L1 (2026-12-10, user, verbatim): "si porfavor", approving steps 1-5 of S5.
+- L2: the branch is `chore/ci-sdd-setup`, not the `chore/sdd-setup` named in S5.3, because the branch also carries the CI.
+- L3: the smoke (T6) runs after the setup reaches develop. The base run of `sdd.mjs evidence` uses the package.json at base_sha. Before the merge, that file has no `jest-junit` config, so the base report would lack the `file` attribute and its test keys would not match HEAD's.
+- L4: risk item 5 (new devDependency, CI). The lockfile is written and checked with pnpm 9.15.0, the version the Dockerfile pins (`--frozen-lockfile`).

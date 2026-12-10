@@ -1,0 +1,22 @@
+{
+  "test_commands": [
+    {
+      "name": "jest",
+      "command": "pnpm exec jest --ci --reporters=default --reporters=jest-junit",
+      "junit": "junit.xml"
+    }
+  ],
+  "format_command": null,
+  "base_setup_command": null,
+  "mutation_command": null,
+  "mutation_report": null,
+  "mutation_threshold": null,
+  "risk_paths": {
+    "1": ["prisma/schema.prisma", "prisma/migrations/", "prisma/data-fixes/"],
+    "2": ["src/modules/auth/", "src/modules/role/"],
+    "3": [],
+    "4": [],
+    "5": ["Dockerfile", "package.json", "pnpm-lock.yaml", ".github/"]
+  },
+  "probes": []
+}
