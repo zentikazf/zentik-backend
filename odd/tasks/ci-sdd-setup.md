@@ -111,4 +111,12 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
     - WARNING, front: a changed folder under docs/specs/ whose name does not match the pattern fails the job. No such folder exists today.
     - SUGGESTION: L5, L9, L11 and L12-A3 are superseded by later entries; `_project` is not explained in the workflow; deleting a whole spec folder only leaves a warning.
 - L17: the push failed: the active gh account's token lacks the `workflow` scope. The owner ran `gh auth refresh`, but the scope landed on another gh account. Pending the owner's choice.
+- L18 (2026-12-10, user): "deberíamos arreglar lo que sería un pr desde develop a main". Commits 2f1b50c (backend) and cffd522 (front): the sdd-check skip applies only when the head is the `develop` branch of this same repo (`github.event.pull_request.head.repo.full_name == github.repository`). A truth table of 5 cases passes: promotion skips; a fork's develop, a hotfix to main and a PR to develop run; a push skips.
+  - RDD reviews, granted by the owner ("revisar el cambio"):
+    - backend 2f1b50c: approved and acknowledged, no findings;
+    - front bf048ff..cffd522: approved and acknowledged.
+  - Advisories, not fixed:
+    - A PR to main from any other same-repo branch carrying specs already closed on develop, such as a release branch, runs sdd-check and fails. `develop` is the only promotion head.
+    - The same-SHA push cancel (L14).
+  - The owner re-ran `gh auth refresh` as josueFariasVega; the `workflow` scope is confirmed on the account git uses.
 
