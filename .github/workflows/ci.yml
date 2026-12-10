@@ -1,5 +1,5 @@
-# CI del backend: tests, build y sdd-check en cada PR a develop o main, y en cada push a esas ramas.
-# Los tres jobs son los checks obligatorios de la branch protection de develop y main.
+# CI del backend: tests y build en cada PR a develop o main y en cada push a esas ramas; sdd-check
+# solo en los PR. Los tres jobs son los checks obligatorios de la branch protection de develop y main.
 # pnpm y Node se fijan a las mismas versiones que el Dockerfile (pnpm 9.15.0, node 20), así un
 # lockfile que pasa acá también pasa el `pnpm install --frozen-lockfile` del deploy.
 name: CI
@@ -52,49 +52,56 @@ jobs:
       # `pnpm build` ya corre `prisma generate` antes de tsc.
       - run: pnpm build
 
-  # sdd-check de cto-flow: re-verifica cada spec SDD abierta en docs/specs/<feature>/: lint,
-  # aprobación, hashes del texto aprobado y la matriz de evidencia, que corre jest en HEAD y en base_sha.
-  # Si no hay specs, no hay nada que chequear. Las cerradas se saltean: ya pasaron el check al cerrarse,
-  # y su veredicto está atado a la huella del código de ese momento, así que cualquier commit posterior
-  # las haría fallar en cada PR.
+  # sdd-check de cto-flow: corre `sdd.mjs check` completo sobre cada spec SDD que el PR toca
+  # (docs/specs/<feature>/sdd.json). Verifica lint, aprobación, hashes del texto aprobado, la matriz de
+  # evidencia (corre jest en HEAD y en base_sha), el veredicto, la living spec y los risk paths.
+  # - Se mira el status de la spec solo a través del check: una spec abierta falla ("not closed"), así
+  #   que el PR no se puede mergear hasta que la spec se cierre; una cerrada tiene que pasar todo.
+  # - Corre sobre el commit de cabeza del PR, no sobre el merge commit: el veredicto está atado a la
+  #   huella del código (git ls-tree) que se registró al cerrar, y el merge commit trae además lo que
+  #   develop avanzó.
+  # - Solo las specs que toca el PR: las cerradas en PRs anteriores ya pasaron este check al mergearse.
   # El checker es una copia de cto-flow 0.1.0 (marketplace cto-josu, commit 956b190) en tools/cto-flow/.
   # Para actualizarlo, volver a copiar bin/sdd.mjs y bin/lib/sdd-*.mjs del plugin.
   sdd-check:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # el check compara contra el commit de la aprobación y contra base_sha
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0 # el check compara contra el commit de la aprobación, base_sha y la rama destino
 
-      - name: ¿Hay specs SDD?
+      - name: Specs SDD que toca el PR
         id: specs
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if compgen -G 'docs/specs/*/sdd.json' > /dev/null; then echo "hay=true" >> "$GITHUB_OUTPUT"; else echo "hay=false" >> "$GITHUB_OUTPUT"; fi
+          features=$(git diff --name-only "origin/$BASE_REF...HEAD" -- 'docs/specs/*/sdd.json' | cut -d/ -f3 | sort -u | tr '\n' ' ')
+          echo "Specs tocadas: ${features:-ninguna}"
+          echo "features=$features" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v4
-        if: steps.specs.outputs.hay == 'true'
+        if: steps.specs.outputs.features != ''
         with:
           version: 9.15.0
       - uses: actions/setup-node@v4
-        if: steps.specs.outputs.hay == 'true'
+        if: steps.specs.outputs.features != ''
         with:
           node-version: '20'
           cache: pnpm
       - name: Install deps
-        if: steps.specs.outputs.hay == 'true'
+        if: steps.specs.outputs.features != ''
         run: pnpm install --frozen-lockfile && pnpm exec prisma generate
 
       - name: sdd-check
-        if: steps.specs.outputs.hay == 'true'
+        if: steps.specs.outputs.features != ''
+        env:
+          FEATURES: ${{ steps.specs.outputs.features }}
         run: |
           rc=0
-          for gate in docs/specs/*/sdd.json; do
-            feature=$(basename "$(dirname "$gate")")
-            if node -e "process.exit(JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).status === 'closed' ? 0 : 1)" "$gate"; then
-              echo "== $feature: cerrada, se saltea"
-              continue
-            fi
+          for feature in $FEATURES; do
             echo "== $feature"
             node tools/cto-flow/bin/sdd.mjs check "$feature" || rc=1
           done

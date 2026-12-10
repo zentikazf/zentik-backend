@@ -27,8 +27,8 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
 | T1 | S3, S5.1 | inline | done | `git symbolic-ref refs/remotes/origin/HEAD` = `refs/remotes/origin/develop` in both repos (local ref, no commit) |
 | T2 | S1, S4, S5.2 | inline | done | zentikk/CLAUDE.md (not a git repo): cto-flow exception, PR flow, cto-flow section; memory `feedback_git_workflow` + MEMORY.md index |
 | T3 | S1, S5.3 | inline | done | jest-junit 17.0.0 added with pnpm 9.15.0 (`--lockfile-only` in a scratch copy: pnpm 9 refuses the pnpm-10 node_modules); `npx pnpm@9.15.0 install --frozen-lockfile` exit 0; `pnpm exec jest --ci --reporters=default --reporters=jest-junit`: 120 suites, 1768 tests pass, junit.xml has 1768 testcases with `file=`; junit.xml ignored |
-| T4 | S2, S4, S5.4 | inline | done | `.github/workflows/ci.yml` (jobs test, build, sdd-check; pnpm 9.15.0, node 20) + `tools/cto-flow/bin` copied from cto-flow 956b190. Simulated in a `node:20` Linux container without `.env`: frozen install ok, `jest --ci` 1768/1768 pass, `pnpm build` exit 0, no specs so sdd-check skips, `sdd.mjs help` runs. YAML parses |
-| T5 | S2, S4, S5.4 | inline | pending | front: `.github/workflows/ci.yml` + vendored checker |
+| T4 | S2, S4, S5.4 | inline | done | `.github/workflows/ci.yml` (jobs test, build, sdd-check; pnpm 9.15.0, node 20) + `tools/cto-flow/bin` copied from cto-flow 956b190. Simulated in a `node:20` Linux container without `.env`: frozen install ok, `jest --ci` 1768/1768 pass, `pnpm build` exit 0, no specs so sdd-check skips, `sdd.mjs help` runs. YAML parses. Commit 9ddcc85; RDD review (risk, resilience) approved and acknowledged, lineage review-d4552358784f0546. The sdd-check fix from L5 is in the next commit |
+| T5 | S2, S4, S5.4 | inline | done | zentik branch `chore/ci-setup`: `.github/workflows/ci.yml` (test `node --test`, build `pnpm build`, the same sdd-check as the backend) + `tools/cto-flow/bin`. Simulated in a `node:20` container: frozen install ok, 134/134 tests pass, `next build` exit 0, `sdd.mjs help` runs |
 | T6 | S1, S5.5 | inline + owner | pending | smoke on `feat/sdd-smoke` cut from develop after T3/T4 are merged |
 | T7 | S4 | owner | pending | push + PRs; branch protection on develop and main with the CI checks required |
 
@@ -38,3 +38,10 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
 - L2: the branch is `chore/ci-sdd-setup`, not the `chore/sdd-setup` named in S5.3, because the branch also carries the CI.
 - L3: the smoke (T6) runs after the setup reaches develop. The base run of `sdd.mjs evidence` uses the package.json at base_sha. Before the merge, that file has no `jest-junit` config, so the base report would lack the `file` attribute and its test keys would not match HEAD's.
 - L4: risk item 5 (new devDependency, CI). The lockfile is written and checked with pnpm 9.15.0, the version the Dockerfile pins (`--frozen-lockfile`).
+- L5: two advisory findings from the RDD review of 9ddcc85, the same ones pedidos has:
+  - R1 (risk) and R4 (resilience): the pedidos-style sdd-check never verifies anything. It skips every spec marked `closed`, and an open spec always fails "living spec". A PR could also set `status` to `closed` by hand and skip the check.
+  - The fix: sdd-check runs only on PRs, against the PR head commit instead of the merge commit, and runs the full `sdd.mjs check` on every spec whose `docs/specs/<f>/sdd.json` the PR touches (`git diff origin/<base>...HEAD`), whatever its status.
+  - Why the head commit: `codeFingerprint` is `git ls-tree` of the commit, so it does not depend on the OS or line endings. The merge commit would also contain what develop gained since the branch was cut.
+  - The detection was tested in a scratch repo: a PR adding a spec lists it, a PR without specs lists nothing, and a spec added then removed on the branch is not listed.
+  - pedidos still has the old recipe.
+- L6: the third finding is informational: the checker calls `path.posix.matchesGlob`, which needs Node 20.17 or later. CI's `node-version: '20'` installs the latest 20.x (20.20.2 in the container).
