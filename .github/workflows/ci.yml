@@ -77,7 +77,9 @@ jobs:
       # Una spec cuenta como tocada si el PR cambia cualquier archivo de docs/specs/<feature>/ (sdd.json,
       # el texto aprobado, verify.md...). capabilities/ es la living spec, no una feature.
       # Falla cerrado: si git diff falla, o un nombre de feature no es válido, el job falla.
-      # Una spec borrada en el PR (sin sdd.json en HEAD) se avisa y no se chequea.
+      # Si el PR borra la carpeta entera de una spec, se avisa y no se chequea; si la carpeta queda sin
+      # sdd.json, el check falla. Editar después la carpeta de una spec ya cerrada vuelve a correr el check
+      # completo: el texto aprobado no se toca; lo vivo está en capabilities/.
       - name: Specs SDD que toca el PR
         id: specs
         env:
@@ -85,13 +87,14 @@ jobs:
         run: |
           set -euo pipefail
           changed=$(git diff --name-only "origin/$BASE_REF...HEAD" -- docs/specs/)
+          names=$(printf '%s\n' "$changed" | awk -F/ 'NF >= 4 && $3 != "capabilities" { print $3 }' | sort -u)
           features=""
           while IFS= read -r f; do
             [ -n "$f" ] || continue
             if ! [[ "$f" =~ ^([a-z0-9][a-z0-9-]*|_project)$ ]]; then echo "::error::nombre de spec inválido: '$f'"; exit 1; fi
-            if [ ! -f "docs/specs/$f/sdd.json" ]; then echo "::warning::docs/specs/$f/sdd.json no existe en este PR (spec borrada): no se chequea"; continue; fi
+            if [ ! -d "docs/specs/$f" ]; then echo "::warning::el PR borra docs/specs/$f/ entera: no se chequea"; continue; fi
             features="$features $f"
-          done < <(printf '%s\n' "$changed" | awk -F/ 'NF >= 4 && $3 != "capabilities" { print $3 }' | sort -u)
+          done <<< "$names"
           features="${features# }"
           echo "Specs tocadas: ${features:-ninguna}"
           echo "features=$features" >> "$GITHUB_OUTPUT"

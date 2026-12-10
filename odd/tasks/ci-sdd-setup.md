@@ -50,4 +50,9 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
   - Only `sdd.json` counted: now any file under `docs/specs/<f>/` counts, except `capabilities/`.
   - Feature names were unvalidated and a deleted spec blocked the PR with no way out: names must match `^([a-z0-9][a-z0-9-]*|_project)$` or the job fails; a spec deleted in the PR gets a warning and is not checked.
   - Tested in a scratch repo with 8 cases: added → alpha; text only → beta; capability, config or code only → none; deleted → warning, none; `bad name` → exit 1; bad base ref → exit 128.
+- L8: commit edb519b. RDD review (risk, resilience) approved and acknowledged. Two advisory findings are fixed in the next commit, in both repos:
+  - Removing only `sdd.json` skipped the check. Now a spec is skipped only when its whole folder is gone at HEAD. A folder left without `sdd.json` goes to the checker, which fails: `docs/specs/gamma/sdd.json not found`, exit 1.
+  - The awk/sort process substitution was not checked by pipefail. The list now goes into a variable before the loop.
+  - Kept as is, and noted in the workflow comment: editing a closed spec's folder in a later PR re-runs the full check. Approved text is not edited; the living spec is `capabilities/`.
+  - Nine scratch-repo cases pass, including `partial`: removing only `sdd.json` lists the spec.
 
