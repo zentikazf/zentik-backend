@@ -27,7 +27,7 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
 | T1 | S3, S5.1 | inline | done | `git symbolic-ref refs/remotes/origin/HEAD` = `refs/remotes/origin/develop` in both repos (local ref, no commit) |
 | T2 | S1, S4, S5.2 | inline | done | zentikk/CLAUDE.md (not a git repo): cto-flow exception, PR flow, cto-flow section; memory `feedback_git_workflow` + MEMORY.md index |
 | T3 | S1, S5.3 | inline | done | jest-junit 17.0.0 added with pnpm 9.15.0 (`--lockfile-only` in a scratch copy: pnpm 9 refuses the pnpm-10 node_modules); `npx pnpm@9.15.0 install --frozen-lockfile` exit 0; `pnpm exec jest --ci --reporters=default --reporters=jest-junit`: 120 suites, 1768 tests pass, junit.xml has 1768 testcases with `file=`; junit.xml ignored |
-| T4 | S2, S4, S5.4 | inline | pending | backend: `.github/workflows/ci.yml` + vendored checker `tools/cto-flow/bin` |
+| T4 | S2, S4, S5.4 | inline | done | `.github/workflows/ci.yml` (jobs test, build, sdd-check; pnpm 9.15.0, node 20) + `tools/cto-flow/bin` copied from cto-flow 956b190. Simulated in a `node:20` Linux container without `.env`: frozen install ok, `jest --ci` 1768/1768 pass, `pnpm build` exit 0, no specs so sdd-check skips, `sdd.mjs help` runs. YAML parses |
 | T5 | S2, S4, S5.4 | inline | pending | front: `.github/workflows/ci.yml` + vendored checker |
 | T6 | S1, S5.5 | inline + owner | pending | smoke on `feat/sdd-smoke` cut from develop after T3/T4 are merged |
 | T7 | S4 | owner | pending | push + PRs; branch protection on develop and main with the CI checks required |
