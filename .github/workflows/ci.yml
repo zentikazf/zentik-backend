@@ -68,11 +68,12 @@ jobs:
   # - En todo PR menos la promoción develop -> main (un hotfix directo a main sí lo corre). En la
   #   promoción cada spec ya pasó el check al entrar a develop, y como su veredicto está atado a la
   #   huella del commit donde se cerró, volver a chequearla fallaría siempre. Un job salteado cuenta
-  #   como exitoso en los checks obligatorios.
+  #   como exitoso en los checks obligatorios. La promoción se reconoce por las dos ramas y porque
+  #   la cabeza es de este mismo repo: un PR a main desde la rama develop de un fork sí lo corre.
   # El checker es una copia de cto-flow 0.1.0 (marketplace cto-josu, commit 956b190) en tools/cto-flow/.
   # Para actualizarlo, volver a copiar bin/sdd.mjs y bin/lib/sdd-*.mjs del plugin.
   sdd-check:
-    if: github.event_name == 'pull_request' && !(github.base_ref == 'main' && github.head_ref == 'develop')
+    if: github.event_name == 'pull_request' && !(github.base_ref == 'main' && github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
