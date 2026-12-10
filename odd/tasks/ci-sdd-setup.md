@@ -100,4 +100,15 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
     - T7: owner OK to push and open both PRs to develop. After the first CI run, the owner marks `test`, `build` and `sdd-check` as required checks on develop and main.
     - T6: after the merge, a smoke run on `feat/sdd-smoke`.
 - L15 (2026-12-10, user): "ok" to option 3A. `chore/*` branches are part of the PR flow next to feat/* and fix/*, for work with no product change (CI, dependencies, docs). The owner gave the OK to push both branches and open their PRs to develop.
+- L16: cumulative RDD reviews of the whole CI range, run at the owner's request ("haz la revisión, y la del front"). Both were approved and acknowledged:
+  - backend 9ddcc85..e12285a (lineage review-2e1c8d0cdeaa7ceb);
+  - front 7fe9f88..9445ff2. Its first run hit a gentle-ai `operation_timeout` while both reviews ran at once; the exact START was replayed and the review finished.
+  - Advisories, none fixed:
+    - WARNING, both repos: the promotion skip matches branch names only, so a PR into main from a fork branch named `develop` skips sdd-check. Hardening: also require `github.event.pull_request.head.repo.full_name == github.repository`.
+    - WARNING: a later PR that touches a closed spec folder, or a main -> develop back-merge after a hotfix that closed a spec, re-runs the check and fails every time. The only exit is to delete the folder or re-close the spec. This is inferred from the workflow comments; the checker was not part of the candidate.
+    - WARNING: the same SHA pushed to develop and main cancels one of the two runs (already in L14).
+    - WARNING, backend: the detection script has no automated test in the repo; the scratch-repo cases are manual.
+    - WARNING, front: a changed folder under docs/specs/ whose name does not match the pattern fails the job. No such folder exists today.
+    - SUGGESTION: L5, L9, L11 and L12-A3 are superseded by later entries; `_project` is not explained in the workflow; deleting a whole spec folder only leaves a warning.
+- L17: the push failed: the active gh account's token lacks the `workflow` scope. The owner ran `gh auth refresh`, but the scope landed on another gh account. Pending the owner's choice.
 
