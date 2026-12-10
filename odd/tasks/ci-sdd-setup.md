@@ -99,4 +99,5 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
   - Next:
     - T7: owner OK to push and open both PRs to develop. After the first CI run, the owner marks `test`, `build` and `sdd-check` as required checks on develop and main.
     - T6: after the merge, a smoke run on `feat/sdd-smoke`.
+- L15 (2026-12-10, user): "ok" to option 3A. `chore/*` branches are part of the PR flow next to feat/* and fix/*, for work with no product change (CI, dependencies, docs). The owner gave the OK to push both branches and open their PRs to develop.
 
