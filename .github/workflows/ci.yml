@@ -16,9 +16,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  # En los PR, un push nuevo cancela el run anterior; en develop y main cada merge corre completo.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # En los PR, un push nuevo cancela el run anterior. En develop y main el grupo es el commit: cada merge
+  # tiene su propio run completo, sin cancelar ni reemplazar los de otros merges.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   test:

@@ -87,4 +87,7 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
     - A4: the front has no `sdd.config.json`; that matches the design, specs go in the backend.
     - A5: `@smithy/smithy-client` 4.12.7 is deprecated; it predates this change.
     - A6: the vendored checker reports version `unknown`; this does not affect `check`.
+- L13: commits ea56a8d (backend) and 8ce8b9b (front). Both RDD reviews were approved and acknowledged, with one advisory: with a per-ref group, a pending push run can still be replaced by a newer one, so "cada merge corre completo" was not true.
+  - Fix, in the next commit: the concurrency group is the ref for PRs and the commit SHA for pushes, with `cancel-in-progress: true`.
+  - This is the last workflow change. Later advisories are reported to the owner, not fixed here.
 
