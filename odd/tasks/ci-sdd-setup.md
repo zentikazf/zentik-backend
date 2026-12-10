@@ -67,4 +67,7 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
   - the approval record is not authenticated;
   - risk paths fail open in the checker;
   - init can leave partial state.
+- L11: commit be6f131. RDD review approved and acknowledged, with one advisory from both lenses: a direct PR to main, such as a hotfix, also skipped sdd-check.
+  - The next commit, in both repos, skips only the promotion: `!(github.base_ref == 'main' && github.head_ref == 'develop')`.
+  - This is the last iteration on the workflow. Further advisory findings are reported, not fixed.
 

@@ -1,5 +1,6 @@
 # CI del backend: tests y build en cada PR a develop o main y en cada push a esas ramas; sdd-check
-# solo en los PR a develop. Los tres jobs son los checks obligatorios de la branch protection de develop y main.
+# en los PR, menos la promoción develop -> main. Los tres jobs son los checks obligatorios de la
+# branch protection de develop y main.
 # pnpm y Node se fijan a las mismas versiones que el Dockerfile (pnpm 9.15.0, node 20), así un
 # lockfile que pasa acá también pasa el `pnpm install --frozen-lockfile` del deploy.
 name: CI
@@ -62,14 +63,14 @@ jobs:
   #   develop avanzó.
   # - Solo las specs que toca el PR (cualquier archivo de su carpeta): las cerradas en PRs anteriores ya
   #   pasaron este check al mergearse.
-  # - Solo en los PR a develop. La promoción develop -> main no lo corre: cada spec ya pasó el check al
-  #   entrar a develop, y como su veredicto está atado a la huella del commit donde se cerró, volver a
-  #   chequearla en la promoción fallaría siempre. Un job salteado cuenta como exitoso en los checks
-  #   obligatorios.
+  # - En todo PR menos la promoción develop -> main (un hotfix directo a main sí lo corre). En la
+  #   promoción cada spec ya pasó el check al entrar a develop, y como su veredicto está atado a la
+  #   huella del commit donde se cerró, volver a chequearla fallaría siempre. Un job salteado cuenta
+  #   como exitoso en los checks obligatorios.
   # El checker es una copia de cto-flow 0.1.0 (marketplace cto-josu, commit 956b190) en tools/cto-flow/.
   # Para actualizarlo, volver a copiar bin/sdd.mjs y bin/lib/sdd-*.mjs del plugin.
   sdd-check:
-    if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+    if: github.event_name == 'pull_request' && !(github.base_ref == 'main' && github.head_ref == 'develop')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
