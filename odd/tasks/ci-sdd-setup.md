@@ -45,3 +45,9 @@ Branches: zentik-backend `chore/ci-sdd-setup`, zentik `chore/ci-setup` (both cut
   - The detection was tested in a scratch repo: a PR adding a spec lists it, a PR without specs lists nothing, and a spec added then removed on the branch is not listed.
   - pedidos still has the old recipe.
 - L6: the third finding is informational: the checker calls `path.posix.matchesGlob`, which needs Node 20.17 or later. CI's `node-version: '20'` installs the latest 20.x (20.20.2 in the container).
+- L7: commit 396643e. RDD review (risk, resilience) approved and acknowledged, with advisory findings. Three of them are fixed in the next commit, in both repos:
+  - Detection failed open: a failing `git diff` inside a pipe gave an empty list and a green job. Now `set -euo pipefail` is set and the diff goes into a variable.
+  - Only `sdd.json` counted: now any file under `docs/specs/<f>/` counts, except `capabilities/`.
+  - Feature names were unvalidated and a deleted spec blocked the PR with no way out: names must match `^([a-z0-9][a-z0-9-]*|_project)$` or the job fails; a spec deleted in the PR gets a warning and is not checked.
+  - Tested in a scratch repo with 8 cases: added → alpha; text only → beta; capability, config or code only → none; deleted → warning, none; `bad name` → exit 1; bad base ref → exit 128.
+

@@ -53,14 +53,15 @@ jobs:
       - run: pnpm build
 
   # sdd-check de cto-flow: corre `sdd.mjs check` completo sobre cada spec SDD que el PR toca
-  # (docs/specs/<feature>/sdd.json). Verifica lint, aprobación, hashes del texto aprobado, la matriz de
+  # (docs/specs/<feature>/). Verifica lint, aprobación, hashes del texto aprobado, la matriz de
   # evidencia (corre jest en HEAD y en base_sha), el veredicto, la living spec y los risk paths.
   # - Se mira el status de la spec solo a través del check: una spec abierta falla ("not closed"), así
   #   que el PR no se puede mergear hasta que la spec se cierre; una cerrada tiene que pasar todo.
   # - Corre sobre el commit de cabeza del PR, no sobre el merge commit: el veredicto está atado a la
   #   huella del código (git ls-tree) que se registró al cerrar, y el merge commit trae además lo que
   #   develop avanzó.
-  # - Solo las specs que toca el PR: las cerradas en PRs anteriores ya pasaron este check al mergearse.
+  # - Solo las specs que toca el PR (cualquier archivo de su carpeta): las cerradas en PRs anteriores ya
+  #   pasaron este check al mergearse.
   # El checker es una copia de cto-flow 0.1.0 (marketplace cto-josu, commit 956b190) en tools/cto-flow/.
   # Para actualizarlo, volver a copiar bin/sdd.mjs y bin/lib/sdd-*.mjs del plugin.
   sdd-check:
@@ -73,12 +74,25 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0 # el check compara contra el commit de la aprobación, base_sha y la rama destino
 
+      # Una spec cuenta como tocada si el PR cambia cualquier archivo de docs/specs/<feature>/ (sdd.json,
+      # el texto aprobado, verify.md...). capabilities/ es la living spec, no una feature.
+      # Falla cerrado: si git diff falla, o un nombre de feature no es válido, el job falla.
+      # Una spec borrada en el PR (sin sdd.json en HEAD) se avisa y no se chequea.
       - name: Specs SDD que toca el PR
         id: specs
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          features=$(git diff --name-only "origin/$BASE_REF...HEAD" -- 'docs/specs/*/sdd.json' | cut -d/ -f3 | sort -u | tr '\n' ' ')
+          set -euo pipefail
+          changed=$(git diff --name-only "origin/$BASE_REF...HEAD" -- docs/specs/)
+          features=""
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            if ! [[ "$f" =~ ^([a-z0-9][a-z0-9-]*|_project)$ ]]; then echo "::error::nombre de spec inválido: '$f'"; exit 1; fi
+            if [ ! -f "docs/specs/$f/sdd.json" ]; then echo "::warning::docs/specs/$f/sdd.json no existe en este PR (spec borrada): no se chequea"; continue; fi
+            features="$features $f"
+          done < <(printf '%s\n' "$changed" | awk -F/ 'NF >= 4 && $3 != "capabilities" { print $3 }' | sort -u)
+          features="${features# }"
           echo "Specs tocadas: ${features:-ninguna}"
           echo "features=$features" >> "$GITHUB_OUTPUT"
 
