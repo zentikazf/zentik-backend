@@ -30,7 +30,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T1 | S1-S9 | inline | done | requirements.md (TKWAIT-R1..R20) + design.md (Risk items 1, 3, 4) |
 | T2 | - | inline | done | `sdd.mjs lint esperando-cliente` prints `lint: ok`; every S# is cited |
 | T3 | - | owner | done | the owner approved the spec in PowerShell on 2026-12-11T13:00:54Z: commit 822d9a6 (spec committed in 9a5e9d2) |
-| T4 | R1, R5, R13 | inline | pending | schema (`WAITING_CLIENT`, `CLIENT_INACTIVITY`, `waitingSince`, `waitingRemindersSent`) + `prisma migrate dev` + `businessMinutesBetween` / `businessDayStart` in sla.util. Risk item 1: own commit |
+| T4 | R1, R5, R13 | inline | done (f6bc2af, 94affb5) | schema (`WAITING_CLIENT`, `CLIENT_INACTIVITY`, `waitingSince`, `waitingRemindersSent`) + `prisma migrate dev` + `businessMinutesBetween` / `businessDayStart` in sla.util. Risk item 1: own commit |
 | T5 | R1, R2, R3, R5, R17, R19 | inline | pending | transitions and `enterWaiting` / `leaveWaiting` in ticket.service (update, close, kanban sync), the Onnix slug and the status labels. The SLA cron stays as is |
 | T6 | R6, R10, R15, R18 | inline | pending | the client reply in chat.service claims WAITING_CLIENT -> IN_PROGRESS before saving the message |
 | T7 | R7, R8, R9, R13, R14, R15, R16, R18 | inline | pending | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
@@ -46,3 +46,17 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 - L4 (2026-12-11, owner, verbatim): "y apruebo, a la hora de hacer el deploy avisame por que hay migración, para estar atento nada mas de lo que realizas ok?"
 - L5: the spec is approved (`State: approved (2026-12-11T13:00:54.127Z)`). The Engram copy of the approved text is pending: `mem_save` to project `zentik-backend` was refused with `session_project_mismatch`, because this session is registered to project `zentikk`. Run `sdd.mjs mirror-text esperando-cliente`, `mem_save` and `flow.mjs mirrored` from a session opened in zentik-backend.
 - L6: next step: build with ODD in a new session that starts with `cto-flow:status`, task by task from T4, with `[TKWAIT-Rn]` in the test names and the RED output logged here.
+- L7 (2026-12-11): T4 done inline.
+  - f6bc2af adds `businessMinutesBetween` and `businessDayStart`. RED: 11 of 26 tests in sla.util.spec.ts failed before the helpers existed. GREEN: 26/26. The inverse test covers 25 start/minute cases.
+  - 94affb5 holds the additive migration `20261211132156_esperando_cliente` and the `WAITING_CLIENT` entries the compiler requires:
+    - exits from the wait;
+    - the task mapped to IN_PROGRESS;
+    - Onnix `en_proceso`;
+    - zero buckets.
+    3 exact-shape tests now expect `WAITING_CLIENT: 0` (R12).
+  - The migration is not applied locally yet: Docker was down, so the SQL came from `prisma migrate diff` against the base schema. Run `prisma migrate dev` against the local DB before T9.
+  - Checks: tsc 0 errors; full suite green, 1779 tests.
+  - Native review of fe571ac..94affb5: escalated (item 1), lenses risk and reliability; approved and acknowledged, lineage review-484cab7d27749ebd. Advisories:
+    - the entry transitions, the leave-wait logic and the mapping tests land in T5;
+    - the R11/R12 counts land in T8;
+    - the approval record stores the approver's name and email in a public repo. That is cto-flow's mechanism; it is the owner's call.
