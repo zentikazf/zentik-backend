@@ -106,6 +106,11 @@ Método nuevo: `sendTicketWaitingToClient({ recipientUserId, kind: 'reminder' | 
 - **R12:** `byStatus` suma la clave `WAITING_CLIENT` y `OPEN_STATUSES` suma `WAITING_CLIENT`.
 - `getTicketStats` (`ticket.service.ts:482`) suma el bucket `WAITING_CLIENT`. Lo exige el `Record<TicketStatus, …>`.
 
+### Portal y dashboard (R21, R22; decisión del dueño S10)
+
+- **R21:** `getTickets` y `getTicketDetail` de `portal.service.ts` leen `closeReason` y lo reemplazan por `closedByInactivity` antes de responder. El cliente no recibe el motivo: los otros motivos (cancelado por el equipo, cliente deshabilitado) son internos. El portal muestra "Cerrado por inactividad del cliente" en vez de "Cancelado".
+- **R22:** `ACTIVE_STATUSES` de `dashboard.service.ts` suma `WAITING_CLIENT`, así que `byStatus` de cada categoría suma esa clave y el total de la categoría cuenta los tickets en espera. Sus métricas de SLA se calculan como las de cualquier ticket abierto.
+
 ### Integraciones
 
 - **Onnix** (`src/modules/sync/onnix-mapping.service.ts:91`): `STATUS_SLUG.WAITING_CLIENT = 'en_proceso'` (R17).
@@ -165,6 +170,7 @@ Ninguna.
 - **Front:** sus mapas de estados no conocen `WAITING_CLIENT`, y el evento en tiempo real `ticket:updated` lo trae.
 - **Onnix:** recibiría un slug inexistente si el mapa no se actualiza. Hoy el `Record<TicketStatus, …>` obliga a mapearlo para compilar.
 - **Resumen:** la respuesta suma la clave `byStatus.WAITING_CLIENT` y el campo `closedByInactivity`, y los porcentajes de SLA cambian para las organizaciones con cierres por inactividad (es lo que pide R11).
+- **Portal y dashboard:** el portal suma el campo `closedByInactivity` (R21) y el desglose del dashboard la clave `byStatus.WAITING_CLIENT` (R22). Los dos cambios son aditivos; un front viejo ignora el campo y la clave.
 
 **Cómo se detecta.**
 - Errores de las herramientas del MCP sobre tickets.

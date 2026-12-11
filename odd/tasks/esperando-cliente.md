@@ -22,6 +22,11 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
   - When the ticket leaves the wait, the resolution deadline moves later by the business time spent waiting.
   - An SLA already breached before the wait stays breached.
   - Onnix receives "Esperando al cliente" as `en_proceso` until Onnix has a waiting status.
+- **S10** (owner, 2026-12-11, verbatim): "Si acepto, implementalo". It accepts these options, as sent (verbatim):
+  - 1 (portal shows an inactivity close as "Cancelado"), 1A: "el backend le manda solo un dato de sí/no, "cerrado por inactividad". No expone los otros motivos de cancelación, que hoy son internos."
+  - 2 (portal text while waiting), 2A: "Esperando tu respuesta".
+  - 3 (inbox "Abiertos"), 3A: "se quedan en su pestaña, y el link "siguen abiertos" del Resumen pasa a incluirlos."
+  - 4 ("Dashboard: hoy los tickets en espera no aparecen en el desglose."), 4A: "agregarlos." Assumption: option 4 carried no recommendation; "acepto" is read as 4A.
 
 ## Tasks
 
@@ -37,6 +42,8 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T8 | R11, R12, R20 | delegated (context backstop) | done (3ec7f19) | Resumen and ticket stats |
 | T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
 | T10 | R1-R12 | front (ODD), delegated | done (zentik 7e0afcb) | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
+| T11 | R21, R22 (S10) | inline | blocked: spec amended, waits for the owner's new approval | portal `closedByInactivity` (portal.service.ts getTickets, getTicketDetail); dashboard `ACTIVE_STATUSES` + WAITING_CLIENT |
+| T12 | S10 (2A, 3A; front of 1A, 4A) | front (ODD), inline | pending | zentik: portal label "Esperando tu respuesta", portal reads `closedByInactivity`, Resumen "siguen abiertos" includes waiting tickets, dashboard modal shows the WAITING_CLIENT bucket |
 
 ## Log
 
@@ -141,3 +148,6 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
     - "Abiertos" and the inbox counters leave waiting tickets out, while the Resumen's "siguen abiertos" includes them.
     - Client-facing wording: "Esperando al cliente" or "Esperando tu respuesta".
     - Realtime `ticket:updated` carries no `closeReason`.
+- L15 (2026-12-11, owner, verbatim): "Si acepto, implementalo y cuanto falta para terminar tus tareas?! dime lo que ya hiciste y que trata cada una así un resumen por favor". Recorded as S10.
+  - 1A and 4A change backend responses that the approved spec does not cover. requirements.md gains TKWAIT-R21 (portal `closedByInactivity`) and TKWAIT-R22 (dashboard breakdown), and design.md their section. The spec needs the owner's new approval before T11's code.
+  - 2A and 3A are front only (T12). 3A adds an inbox view without its own tab, OPEN + IN_PROGRESS + WAITING_CLIENT, used only by the Resumen "siguen abiertos" link; the "Abiertos" tab stays Nuevo + En curso.

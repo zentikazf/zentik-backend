@@ -112,6 +112,14 @@ The system SHALL keep counting tickets cancelled with any other close reason in 
 Source: proposed
 Kind: preserve
 
+### TKWAIT-R21
+The system SHALL return, on each ticket of `GET /portal/tickets` and of `GET /portal/tickets/:ticketId`, a boolean `closedByInactivity` that is true only when the ticket's status is CLOSED and its close reason is CLIENT_INACTIVITY, without returning `closeReason`.
+Source: S10
+
+### TKWAIT-R22
+The system SHALL count tickets in WAITING_CLIENT under `byCategory.<category>.byStatus.WAITING_CLIENT` of `GET /organizations/:orgId/dashboard/tickets-breakdown`.
+Source: S10
+
 ## MODIFIED
 
 ## REMOVED
