@@ -42,7 +42,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T8 | R11, R12, R20 | delegated (context backstop) | done (3ec7f19) | Resumen and ticket stats |
 | T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
 | T10 | R1-R12 | front (ODD), delegated | done (zentik 7e0afcb) | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
-| T11 | R21, R22 (S10) | inline | blocked: spec amended, waits for the owner's new approval | portal `closedByInactivity` (portal.service.ts getTickets, getTicketDetail); dashboard `ACTIVE_STATUSES` + WAITING_CLIENT |
+| T11 | R21, R22 (S10) | inline | done (733db8d) | portal `closedByInactivity` (portal.service.ts getTickets, getTicketDetail); dashboard `ACTIVE_STATUSES` + WAITING_CLIENT |
 | T12 | S10 (2A, 3A; front of 1A, 4A) | front (ODD), inline | done (zentik 8e0a07c) | zentik: portal label "Esperando tu respuesta", portal reads `closedByInactivity`, Resumen "siguen abiertos" includes waiting tickets, dashboard modal shows the WAITING_CLIENT bucket |
 
 ## Log
@@ -152,3 +152,9 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
   - 1A and 4A change backend responses that the approved spec does not cover. requirements.md gains TKWAIT-R21 (portal `closedByInactivity`) and TKWAIT-R22 (dashboard breakdown), and design.md their section. The spec needs the owner's new approval before T11's code.
   - 2A and 3A are front only (T12). 3A adds an inbox view "Abiertos y en espera" (OPEN + IN_PROGRESS + WAITING_CLIENT), opened only by the Resumen "siguen abiertos" link; its tab shows only while selected, like "Todos" and "Abiertos"; the "Abiertos" tab stays Nuevo + En curso.
   - T12 done in zentik 8e0a07c: RED 5 failures first (3 new tests + 2 updated Resumen link tests), GREEN `node --test` 144/144, tsc 0 errors. Native assessment of 7e0afcb..8e0a07c: medium, `review_due` false (`under_budget`). Screens not checked visually.
+- L16 (2026-12-11, owner, verbatim): "Lisot ya la aprobe, ahora que vas hacer? si es así "Backend de 1A y 4A: el portal recibe el dato "cerrado por inactividad" y el dashboard cuenta los tickets en espera" debe tener su propio contador, y este a que se referiría? Verificación final y los PR, responder breve". The spec is approved again (4cc1521, 2026-12-11T17:11:16Z).
+  - T11 done inline, commit 733db8d. The portal list and detail read `closeReason` and return `closedByInactivity` instead; the dashboard breakdown gains `byStatus.WAITING_CLIENT` (its own counter) and counts waiting tickets in the category total.
+  - The existing portal test that forbade selecting `closeReason` now asserts it is never returned (list and detail, with a fixture that carries it); the other internal fields stay forbidden in the select.
+  - Evidence: RED 3 of the new tests failed first (select without `closeReason`, no `closedByInactivity`, status filter without WAITING_CLIENT); the TICKET_NOT_FOUND preserve test passed at base. GREEN: tsc 0 errors; full suite 1845/1845.
+  - Native assessment 94affb5..733db8d: medium, `review_due` false (`under_budget`).
+  - Next: T9.
