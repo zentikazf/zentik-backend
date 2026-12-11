@@ -663,6 +663,7 @@ export class NotificationListener {
       IN_REVIEW: 'En revision',
       RESOLVED: 'Resuelto',
       CLOSED: 'Cerrado',
+      WAITING_CLIENT: 'Esperando al cliente',
     };
 
     try {

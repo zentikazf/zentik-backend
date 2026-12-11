@@ -7,6 +7,7 @@ export enum TicketStatusDto {
   IN_REVIEW = 'IN_REVIEW',
   RESOLVED = 'RESOLVED',
   CLOSED = 'CLOSED',
+  WAITING_CLIENT = 'WAITING_CLIENT',
 }
 
 export class UpdateTicketDto {

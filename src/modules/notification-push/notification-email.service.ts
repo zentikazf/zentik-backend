@@ -333,6 +333,7 @@ export class NotificationEmailService {
       IN_REVIEW: 'En revision',
       RESOLVED: 'Resuelto',
       CLOSED: 'Cerrado',
+      WAITING_CLIENT: 'Esperando al cliente',
     };
     return map[status] ?? status;
   }
