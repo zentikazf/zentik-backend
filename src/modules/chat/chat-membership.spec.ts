@@ -7,6 +7,7 @@ import { ChatGateway } from './chat.gateway';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { OutboxService } from '../sync/outbox.service';
+import { TicketEventsService } from '../ticket/ticket-events.service';
 import { SessionValidityService } from '../auth/session-validity.service';
 import { AppException } from '../../common/filters/app-exception';
 import { SendMessageDto } from './dto/send-message.dto';
@@ -57,7 +58,7 @@ describe('Chat — membership gate (feature #18)', () => {
     // aca; la revalidacion de sesion #19 tiene su propio spec).
     sessionValidity.isSessionLive.mockResolvedValue(true);
 
-    messageService = new MessageService(prisma, eventEmitter, storage, outbox);
+    messageService = new MessageService(prisma, eventEmitter, storage, outbox, mockDeep<TicketEventsService>());
     channelService = new ChannelService(prisma, eventEmitter);
     gateway = new ChatGateway(messageService, prisma, sessionValidity);
 

@@ -23,7 +23,8 @@ import { UpsertSlaConfigDto } from './dto/upsert-sla-config.dto';
 import { UpsertBusinessHoursDto } from './dto/upsert-business-hours.dto';
 import { ReclassifyTicketDto } from './dto/reclassify-ticket.dto';
 import { domainEvent } from '../../common/events/domain-event.helper';
-import { businessMinutesBetween, calculateBusinessDeadline, parseBusinessDays } from '../sla/sla.util';
+import { calculateBusinessDeadline } from '../sla/sla.util';
+import { enterWaiting, leaveWaiting, loadBusinessCalendar } from './ticket-waiting';
 import { TicketEventsService } from './ticket-events.service';
 import { AppConfigService } from '../../config/app.config';
 import { OutboxService } from '../sync/outbox.service';
@@ -279,25 +280,6 @@ const SUMMARY_TICKET_SELECT = {
   task: { select: { assignments: { select: { user: { select: { id: true, name: true, image: true } } } } } },
 } satisfies Prisma.TicketSelect;
 
-/**
- * Horario hábil + feriados de la org, en la forma que esperan `calculateBusinessDeadline`
- * y `businessMinutesBetween`. Sin `BusinessHoursConfig` vale el horario por defecto.
- * `db` es `this.prisma` o el `tx` de quien llama.
- */
-async function loadBusinessCalendar(
-  db: Pick<Prisma.TransactionClient, 'businessHoursConfig' | 'holiday'>,
-  organizationId: string,
-) {
-  const [businessHours, holidayRows] = await Promise.all([
-    db.businessHoursConfig.findUnique({ where: { organizationId } }),
-    db.holiday.findMany({ where: { organizationId }, select: { date: true } }),
-  ]);
-  const bhConfig = businessHours
-    ? { start: businessHours.businessHoursStart, end: businessHours.businessHoursEnd, days: parseBusinessDays(businessHours.businessDays), timezone: businessHours.timezone }
-    : undefined;
-  return { bhConfig, holidays: holidayRows.map((h) => h.date) };
-}
-
 // ─── Mapping: estado del ticket → estado del task en kanban ────────────
 function mapTicketStatusToTaskStatus(
   ticketStatus: TicketStatus,
@@ -354,44 +336,6 @@ export class TicketService {
         { from, to, allowed },
       );
     }
-  }
-
-  /**
-   * esperando-cliente: campos que abren una espera (TKWAIT-R1/R3/R13). Cada entrada
-   * arranca de cero la cuenta de días y recordatorios. Pedir datos desde Abierto es
-   * la primera respuesta: quien escriba `firstResponseAt` escribe su FIRST_RESPONSE.
-   */
-  private enterWaiting(
-    ticket: { status: TicketStatus; firstResponseAt: Date | null },
-    now: Date,
-  ): { waitingSince: Date; waitingRemindersSent: number; firstResponseAt?: Date } {
-    return {
-      waitingSince: now,
-      waitingRemindersSent: 0,
-      ...(ticket.status === 'OPEN' && !ticket.firstResponseAt && { firstResponseAt: now }),
-    };
-  }
-
-  /**
-   * esperando-cliente: campos que cierran la espera (TKWAIT-R5). El plazo de resolución
-   * se corre por los minutos hábiles esperados, con el calendario de la org. Los flags
-   * de SLA vencido no se tocan: lo vencido antes de la espera sigue vencido (S9).
-   */
-  private async leaveWaiting(
-    tx: Prisma.TransactionClient,
-    ticket: { organizationId: string; waitingSince: Date | null; resolutionDeadline: Date | null },
-    now: Date,
-  ): Promise<{ waitingSince: null; resolutionDeadline?: Date }> {
-    if (!ticket.waitingSince || !ticket.resolutionDeadline) return { waitingSince: null };
-    const { bhConfig, holidays } = await loadBusinessCalendar(tx, ticket.organizationId);
-    const paused = businessMinutesBetween(ticket.waitingSince, now, bhConfig, holidays);
-    // Con 0 minutos el plazo queda igual: calculateBusinessDeadline(d, 0) movería un
-    // plazo fuera de horario (ej. las 17:30) al arranque de la jornada siguiente.
-    if (paused <= 0) return { waitingSince: null };
-    return {
-      waitingSince: null,
-      resolutionDeadline: calculateBusinessDeadline(ticket.resolutionDeadline, paused, bhConfig, holidays),
-    };
   }
 
   /**
@@ -1131,10 +1075,10 @@ export class TicketService {
         }
         // esperando-cliente: entrar o salir de la espera (TKWAIT-R1/R3/R5).
         if (newStatus === 'WAITING_CLIENT') {
-          Object.assign(data, this.enterWaiting(ticket, new Date()));
+          Object.assign(data, enterWaiting(ticket, new Date()));
         }
         if (previousStatus === 'WAITING_CLIENT') {
-          Object.assign(data, await this.leaveWaiting(tx, ticket, new Date()));
+          Object.assign(data, await leaveWaiting(tx, ticket, new Date()));
         }
       }
       if (wantsNotes) {
@@ -1535,7 +1479,7 @@ export class TicketService {
 
     await this.prisma.$transaction(async (tx) => {
       // esperando-cliente: cancelar también cierra la espera (TKWAIT-R5).
-      const waitExit = previousStatus === 'WAITING_CLIENT' ? await this.leaveWaiting(tx, ticket, new Date()) : {};
+      const waitExit = previousStatus === 'WAITING_CLIENT' ? await leaveWaiting(tx, ticket, new Date()) : {};
       await tx.ticket.update({
         where: { id: ticketId },
         data: {
@@ -1730,7 +1674,7 @@ export class TicketService {
     const updated = await this.prisma.$transaction(async (tx) => {
       // esperando-cliente: mover la tarjeta también cierra la espera (TKWAIT-R5).
       if (ticket.status === 'WAITING_CLIENT') {
-        Object.assign(data, await this.leaveWaiting(tx, ticket, new Date()));
+        Object.assign(data, await leaveWaiting(tx, ticket, new Date()));
       }
       const result = await tx.ticket.update({
         where: { id: ticket.id },

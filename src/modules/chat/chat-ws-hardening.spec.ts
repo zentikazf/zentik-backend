@@ -6,6 +6,7 @@ import { MessageService } from './chat.service';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { OutboxService } from '../sync/outbox.service';
+import { TicketEventsService } from '../ticket/ticket-events.service';
 import { SessionValidityService } from '../auth/session-validity.service';
 
 /**
@@ -43,7 +44,7 @@ describe('Chat — WS hardening P1 (#19)', () => {
     outbox = mockDeep<OutboxService>();
     sessionValidity = mockDeep<SessionValidityService>();
 
-    messageService = new MessageService(prisma, eventEmitter, storage, outbox);
+    messageService = new MessageService(prisma, eventEmitter, storage, outbox, mockDeep<TicketEventsService>());
     gateway = new ChatGateway(messageService, prisma, sessionValidity);
   });
 
