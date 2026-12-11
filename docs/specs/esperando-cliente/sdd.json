@@ -33,6 +33,31 @@
         "node": "v24.13.1",
         "git": "git version 2.53.0.windows.2"
       }
+    },
+    {
+      "at": "2026-12-11T17:11:16.344Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "beadc35fe2b64c6af6d7329f5ad5394435ce070a",
+      "base_sha": "fe571ac1c3c544f318df4d7c31708a5b18989b8c",
+      "scope": "delta",
+      "files": {
+        "docs/specs/esperando-cliente/requirements.md": {
+          "blob_sha256": "983cb266aba900ab6060ed567b6a3a71a59bffcb322c1594a087ee04eaa9f0f7",
+          "normative_sha256": "c4d2ebbbccd56eac010828e5815a7781ec1fe59ec297a4329ce74690b6bc2deb"
+        },
+        "docs/specs/esperando-cliente/design.md": {
+          "blob_sha256": "3f94a611ee6c62b78e5df504f04a6a5a39facc07519d77515c1b1c82f6cf3b92",
+          "normative_sha256": "9d3eb4cf58bbb50582dd2451c664e07e7a4718b2f6e776c508f0faafa378b26a"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
     }
   ],
   "waivers": []
