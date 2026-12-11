@@ -33,7 +33,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T4 | R1, R5, R13 | inline | done (f6bc2af, 94affb5) | schema (`WAITING_CLIENT`, `CLIENT_INACTIVITY`, `waitingSince`, `waitingRemindersSent`) + `prisma migrate dev` + `businessMinutesBetween` / `businessDayStart` in sla.util. Risk item 1: own commit |
 | T5 | R1, R2, R3, R4, R5, R17, R19 | delegated (context backstop) | done (99c4928) | transitions and `enterWaiting` / `leaveWaiting` in ticket.service (update, close, kanban sync), the Onnix slug and the status labels. The SLA cron stays as is |
 | T6 | R6, R10, R15, R18 | delegated (context backstop) | done (d675aac) | the client reply in chat.service claims WAITING_CLIENT -> IN_PROGRESS before saving the message |
-| T7 | R7, R8, R9, R13, R14, R15, R16, R18 | inline | pending | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
+| T7 | R7, R8, R9, R13, R14, R15, R16, R18 | delegated (context backstop) | done (3ea3135) | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
 | T8 | R11, R12, R20 | inline | pending | Resumen and ticket stats |
 | T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
 | T10 | R1-R12 | front (ODD) | pending | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
@@ -99,3 +99,24 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
     - In both, the bound STATUS after START failed with `operation_timeout` ("context deadline exceeded", retry_safe false, manual_action_required): 3 failures in all, gentle-ai 4.4.0.
     - The machine was idle (CPU 28%), and the worktree was clean on the last attempt.
     - Not retried further. This is pending the owner's decision.
+- L10 (2026-12-11, owner, verbatim): "1 A y comentame cuales son las dos tareas es decir t7 y t8 por favor, responder super breve". Decision: continue with T7 and T8, then retry the native review at the end of the batch; if gentle-ai still times out, T9's `/cto-flow:verify` covers it.
+- L11 (2026-12-11): T7 done, commit 3ea3135. A writer wrote it (named reason: context backstop).
+  - Delivered:
+    - `TicketWaitingCronService` runs every 15 min and loads the calendar once per org per run.
+    - Reminder claims on business days 2 and 4: one reminder after downtime.
+    - Close claim on day 5: CLOSED, CLIENT_INACTIVITY, closedAt, no resolvedAt.
+    - `closeCoreTx` is shared with closeTicket.
+    - `sendTicketWaitingToClient` sends email and in-app with the exact R7 and R9 strings.
+    - The generic `ticket.updated` notice skips clients in `metadata.notifiedUserIds`.
+  - Parent fix: R18 requires a STATUS_CHANGE event, and the writer had kept closeTicket's CLOSED type. `closeCoreTx` gains `eventType`, and the job passes STATUS_CHANGE: the same as the existing client-disable auto-close. The only reader of close-event `fromValue` is client re-enable, which keys on CLIENT_DISABLED.
+  - Assumption (owner may veto): disabling a client also closes its WAITING_CLIENT tickets through `leaveWaiting`. On re-enable they return to WAITING_CLIENT with a fresh wait (`waitingSince` = now, reminders 0); otherwise the SLA would stay paused forever.
+  - Evidence:
+    - RED: 21 of 38 failed with an empty job.
+    - The R18 fix test failed on `type` first.
+    - GREEN: tsc 0 errors; full suite 1837/1837.
+    - The writer's scratch dir outside the repo was removed by the parent.
+  - Advisories:
+    - Delivery is at-most-once: a reminder whose send fails after the claim is lost, with a warn.
+    - Disabling a client never queued Onnix STATUS_CHANGED, a gap that existed before.
+    - A ticket reopened from RESOLVED keeps its old `resolvedAt` when closed for inactivity.
+    - The NotificationPushModule now imports EmailModule. Before, it relied on AppModule's global provider.
