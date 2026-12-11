@@ -25,6 +25,18 @@ import {
 } from '../sla/criticality-config.service';
 import { TicketTypeAvailabilityService } from '../sla/ticket-type-availability.service';
 
+/**
+ * esperando-cliente (TKWAIT-R21): el portal solo sabe si el ticket se cerró por inactividad. El motivo de cierre
+ * no viaja: los otros motivos son clasificación interna del equipo. Mira también el estado, porque reabrir un
+ * ticket no borra su `closeReason`.
+ */
+function withInactivityFlag<T extends { status: string; closeReason: string | null }>(
+  ticket: T,
+): Omit<T, 'closeReason'> & { closedByInactivity: boolean } {
+  const { closeReason, ...rest } = ticket;
+  return { ...rest, closedByInactivity: ticket.status === 'CLOSED' && closeReason === 'CLIENT_INACTIVITY' };
+}
+
 @Injectable()
 export class PortalService {
   private readonly logger = new Logger(PortalService.name);
@@ -357,6 +369,8 @@ export class PortalService {
         priority: true,
         criticality: true,
         createdAt: true,
+        // Se lee para calcular `closedByInactivity` y no se devuelve (TKWAIT-R21).
+        closeReason: true,
         project: { select: { id: true, name: true } },
         task: { select: { id: true, status: true } },
         createdByUser: { select: { id: true, name: true } },
@@ -365,7 +379,7 @@ export class PortalService {
     });
 
     return {
-      data,
+      data: data.map(withInactivityFlag),
       meta: {
         total: data.length,
       },
@@ -409,6 +423,8 @@ export class PortalService {
         responseDeadline: true,
         resolutionDeadline: true,
         createdAt: true,
+        // Se lee para calcular `closedByInactivity` y no se devuelve (TKWAIT-R21).
+        closeReason: true,
         project: { select: { id: true, name: true } },
         task: { select: { id: true, title: true, status: true } },
         channel: { select: { id: true, name: true } },
@@ -422,7 +438,7 @@ export class PortalService {
       throw new AppException('Ticket no encontrado', 'TICKET_NOT_FOUND', 404);
     }
 
-    return ticket;
+    return withInactivityFlag(ticket);
   }
 
   async createTicket(userId: string, projectId: string, dto: CreateTicketDto) {

@@ -66,6 +66,33 @@ describe('DashboardService — días de Paraguay (#77 R3.1)', () => {
       expect(createdAtFilter()).toBeUndefined();
       expect(result.period).toEqual({ startDate: null, endDate: null });
     });
+
+    it('[TKWAIT-R22] los tickets en espera se cuentan en byStatus.WAITING_CLIENT y en el total de su categoría', async () => {
+      const ticket = (id: string, status: string) => ({
+        id,
+        category: 'SUPPORT_REQUEST',
+        status,
+        responseDeadline: null,
+        resolutionDeadline: null,
+        firstResponseAt: null,
+        resolvedAt: null,
+        slaResponseBreached: false,
+        slaResolutionBreached: false,
+      });
+      prisma.ticket.findMany.mockResolvedValue([ticket('t1', 'WAITING_CLIENT'), ticket('t2', 'OPEN')] as never);
+
+      const result = await service.getTicketsBreakdown(ORG_ID, {});
+
+      const where = prisma.ticket.findMany.mock.calls[0][0]?.where as Prisma.TicketWhereInput;
+      expect((where.status as { in: string[] }).in).toEqual(expect.arrayContaining(['WAITING_CLIENT']));
+      const support = result.byCategory.SUPPORT_REQUEST;
+      expect(support.byStatus.WAITING_CLIENT).toEqual(expect.objectContaining({ count: 1, noSla: 1 }));
+      // como antes: los otros estados siguen con su bucket.
+      expect(support.byStatus.OPEN.count).toBe(1);
+      expect(Object.keys(support.byStatus).sort()).toEqual(['IN_PROGRESS', 'IN_REVIEW', 'OPEN', 'RESOLVED', 'WAITING_CLIENT']);
+      expect(support.total).toBe(2);
+      expect(result.byCategory.NEW_DEVELOPMENT.byStatus.WAITING_CLIENT.count).toBe(0);
+    });
   });
 
   describe('dashboard gerencial', () => {
