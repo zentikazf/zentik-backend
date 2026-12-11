@@ -36,7 +36,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T7 | R7, R8, R9, R13, R14, R15, R16, R18 | delegated (context backstop) | done (3ea3135) | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
 | T8 | R11, R12, R20 | delegated (context backstop) | done (3ec7f19) | Resumen and ticket stats |
 | T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
-| T10 | R1-R12 | front (ODD) | pending | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
+| T10 | R1-R12 | front (ODD), delegated | done (zentik 7e0afcb) | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
 
 ## Log
 
@@ -132,3 +132,12 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
     - `COUNTERS_STATUSES` leaves waiting tickets out of the inbox counters.
     - `dashboard.service.ts:26` `ACTIVE_STATUSES` leaves WAITING_CLIENT out of the dashboard breakdown.
 - L13 (2026-12-11): per L10 (1A) the native review was retried once over 94affb5..f4dfc72 (T5-T8, escalated item 4; lenses risk, resilience, reliability). It was granted, then the bound STATUS failed again with `operation_timeout`. That is the 4th time. Not retried; T9's `/cto-flow:verify esperando-cliente` is the independent check. Backend T4-T8 is done: full suite 1841/1841, tsc 0 errors. Next: T9 needs the owner to start Docker (apply the migration locally with `prisma migrate dev`) and to type `/cto-flow:verify esperando-cliente`, then OK for the PR. T10 (front) starts in the zentik repo.
+- L14 (2026-12-11): T10 done in zentik, branch feat/esperando-cliente, commit 7e0afcb, with its own ledger odd/tasks/esperando-cliente.md.
+  - Delivered: status and close-reason maps, staff wait action, inbox tab and filter, timeline text, portal banners, Resumen card.
+  - Parent re-ran the checks: tsc 0 errors; `node --test` 141/141. The writer's `next build` compiled; the standalone symlink copy fails only on Windows (EPERM).
+  - Screens are not visually checked yet; they need the backend running.
+  - Open for the owner:
+    - The portal list and detail do not return `closeReason`, so the client sees an inactivity close as a cancellation. Options: expose it, or a derived boolean.
+    - "Abiertos" and the inbox counters leave waiting tickets out, while the Resumen's "siguen abiertos" includes them.
+    - Client-facing wording: "Esperando al cliente" or "Esperando tu respuesta".
+    - Realtime `ticket:updated` carries no `closeReason`.
