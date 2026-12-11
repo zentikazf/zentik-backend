@@ -34,7 +34,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T5 | R1, R2, R3, R4, R5, R17, R19 | delegated (context backstop) | done (99c4928) | transitions and `enterWaiting` / `leaveWaiting` in ticket.service (update, close, kanban sync), the Onnix slug and the status labels. The SLA cron stays as is |
 | T6 | R6, R10, R15, R18 | delegated (context backstop) | done (d675aac) | the client reply in chat.service claims WAITING_CLIENT -> IN_PROGRESS before saving the message |
 | T7 | R7, R8, R9, R13, R14, R15, R16, R18 | delegated (context backstop) | done (3ea3135) | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
-| T8 | R11, R12, R20 | inline | pending | Resumen and ticket stats |
+| T8 | R11, R12, R20 | delegated (context backstop) | done (3ec7f19) | Resumen and ticket stats |
 | T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
 | T10 | R1-R12 | front (ODD) | pending | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
 
@@ -120,3 +120,14 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
     - Disabling a client never queued Onnix STATUS_CHANGED, a gap that existed before.
     - A ticket reopened from RESOLVED keeps its old `resolvedAt` when closed for inactivity.
     - The NotificationPushModule now imports EmailModule. Before, it relied on AppModule's global provider.
+- L12 (2026-12-11): T8 done, commit 3ec7f19. A writer wrote it (named reason: context backstop); the parent re-ran the 4 summary/stats specs: 38/38.
+  - The summary select reads `closeReason`.
+  - `isInactivityClose` checks status CLOSED and CLIENT_INACTIVITY. Status matters because reopening never clears `closeReason`.
+  - These tickets leave `hasSla`, so they also leave `byDay[].breached` and `byAssignee[].onTimePct`. `totals.closedByInactivity` is new.
+  - `OPEN_STATUSES` gains WAITING_CLIENT. It is private to the util and only feeds `breachedOpen`.
+  - Evidence:
+    - RED: 5 of 18 failed first; the R20 preserve test passed at base.
+    - GREEN: tsc 0 errors; full suite 1841/1841.
+  - Questions for T10 or the owner (not in the spec):
+    - `COUNTERS_STATUSES` leaves waiting tickets out of the inbox counters.
+    - `dashboard.service.ts:26` `ACTIVE_STATUSES` leaves WAITING_CLIENT out of the dashboard breakdown.
