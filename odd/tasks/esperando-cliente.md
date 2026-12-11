@@ -1,0 +1,48 @@
+# esperando-cliente
+
+Objective: a support ticket can wait on the client. While it waits, the SLA is paused and the client gets reminders; with no reply it auto-closes for inactivity, and a reply brings it back to the team (PO option 3, 2026-12-10).
+Branch: `feat/esperando-cliente` (from develop fe571ac). Route: SDD; spec in `docs/specs/esperando-cliente/`. Runner: Jest + jest-junit.
+
+## Specs
+
+- **S1** (owner, 2026-12-10, verbatim): "debemos hacer la opción numero 3".
+- **S2** (option 3 as sent to the PO, verbatim): "Igual que la opción 1, más recordatorios automáticos al cliente el día 2 y el día 4 hábil. Al día 5 hábil sin respuesta, el ticket se cierra como "Cerrado por inactividad del cliente", que no cuenta como SLA vencido ni como resuelto. Si el cliente responde antes, el ticket vuelve al equipo."
+- **S3** (option 1, which option 3 builds on, verbatim): "Un estado nuevo, "Esperando al cliente", pausa el SLA hasta que el cliente responde. El ticket nunca se cierra solo: el agente decide cuándo cerrarlo." Option 3 replaces the second sentence with the auto-close of S2.
+- **S4** (the problem, verbatim): "Cuando pedimos datos al cliente y no responde, el ticket queda abierto y el plazo de resolución del SLA sigue corriendo, aunque el equipo haya respondido a tiempo. Hoy no existe un estado que indique que estamos esperando al cliente."
+
+S5 to S9 are Claude's recommendations for the open decisions. The owner accepted all of them in advance with L1 ("quiero todas las que recomendas"). They bind once the spec is approved.
+
+- **S5** (days): reminders on business days 2 and 4 and the close on business day 5, counted from the day the ticket enters the wait. Each step happens at the start of the business day. If the ticket enters the wait again, the count starts over.
+- **S6** (after the close): the ticket stays closed. A client message is rejected as on any closed ticket, and the client opens a new ticket from the portal. The close notice tells them so.
+- **S7** (who gets the reminders): the client users who are members of the ticket chat, by email and in-app notification. They are the same people who get the email today when the team replies in the chat.
+- **S8** (Resumen): tickets closed for inactivity are left out of SLA compliance and shown in their own count. "Esperando al cliente" has its own status count and counts as open. Tickets cancelled for other reasons count as today.
+- **S9** (transitions and SLA):
+  - Any staff member who can edit the ticket today can set the wait, from Abierto or En progreso.
+  - Asking for data from Abierto counts as the first response.
+  - When the ticket leaves the wait, the resolution deadline moves later by the business time spent waiting.
+  - An SLA already breached before the wait stays breached.
+  - Onnix receives "Esperando al cliente" as `en_proceso` until Onnix has a waiting status.
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S1-S9 | inline | done | requirements.md (TKWAIT-R1..R20) + design.md (Risk items 1, 3, 4) |
+| T2 | - | inline | done | `sdd.mjs lint esperando-cliente` prints `lint: ok`; every S# is cited |
+| T3 | - | owner | done | the owner approved the spec in PowerShell on 2026-12-11T13:00:54Z: commit 822d9a6 (spec committed in 9a5e9d2) |
+| T4 | R1, R5, R13 | inline | pending | schema (`WAITING_CLIENT`, `CLIENT_INACTIVITY`, `waitingSince`, `waitingRemindersSent`) + `prisma migrate dev` + `businessMinutesBetween` / `businessDayStart` in sla.util. Risk item 1: own commit |
+| T5 | R1, R2, R3, R5, R17, R19 | inline | pending | transitions and `enterWaiting` / `leaveWaiting` in ticket.service (update, close, kanban sync), the Onnix slug and the status labels. The SLA cron stays as is |
+| T6 | R6, R10, R15, R18 | inline | pending | the client reply in chat.service claims WAITING_CLIENT -> IN_PROGRESS before saving the message |
+| T7 | R7, R8, R9, R13, R14, R15, R16, R18 | inline | pending | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
+| T8 | R11, R12, R20 | inline | pending | Resumen and ticket stats |
+| T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
+| T10 | R1-R12 | front (ODD) | pending | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
+
+## Log
+
+- L1 (2026-12-11, owner, verbatim): "si y es lo que tenemos que hacer y las respuestas que tengo que responder quiero todas las que recomendas por favor"
+- L2: spec at `docs/specs/esperando-cliente/` (gate opened on `feat/esperando-cliente`, base_sha fe571ac, enforcement ci).
+- L3: explorer map of the code. A parent spot check confirmed `ALLOWED_TRANSITIONS` (ticket.service.ts:140), `STATUS_SLUG` (onnix-mapping.service.ts:91) and the Resumen counts (ticket-summary.util.ts:66-160). There is no pause, no reminder job and no business-day helper today; `SlaPolicy.pausesOnWaiting` exists but nothing reads it.
+- L4 (2026-12-11, owner, verbatim): "y apruebo, a la hora de hacer el deploy avisame por que hay migración, para estar atento nada mas de lo que realizas ok?"
+- L5: the spec is approved (`State: approved (2026-12-11T13:00:54.127Z)`). The Engram copy of the approved text is pending: `mem_save` to project `zentik-backend` was refused with `session_project_mismatch`, because this session is registered to project `zentikk`. Run `sdd.mjs mirror-text esperando-cliente`, `mem_save` and `flow.mjs mirrored` from a session opened in zentik-backend.
+- L6: next step: build with ODD in a new session that starts with `cto-flow:status`, task by task from T4, with `[TKWAIT-Rn]` in the test names and the RED output logged here.
