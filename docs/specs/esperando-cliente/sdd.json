@@ -8,6 +8,32 @@
   "enforcement": "ci",
   "checker_version": "0.1.0",
   "created_at": "2026-12-11T12:31:07.964Z",
-  "approvals": [],
+  "approvals": [
+    {
+      "at": "2026-12-11T13:00:54.127Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "9a5e9d242a6b7514b748e66ef267156e1ee1355d",
+      "base_sha": "fe571ac1c3c544f318df4d7c31708a5b18989b8c",
+      "scope": "full",
+      "files": {
+        "docs/specs/esperando-cliente/requirements.md": {
+          "blob_sha256": "acba9cdbb0d7293901ee3865fc64c6bbf8cfefca9c89f269b9439f755db1137c",
+          "normative_sha256": "e97c1b77e4dfd177ab3e382d63127b7dff7b1f3cee3adc96a2bdb45833d344d8"
+        },
+        "docs/specs/esperando-cliente/design.md": {
+          "blob_sha256": "22a8bf1511cc444719d289c6d4eca0bcd30fc50aeeda0b985fcb6eff9bfd2f7f",
+          "normative_sha256": "ab0b42e665cbc6b9c90c2981bce1fe3f99499f0defa204a299b161e11f52c2d1"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    }
+  ],
   "waivers": []
 }
