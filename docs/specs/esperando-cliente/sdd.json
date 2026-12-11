@@ -1,0 +1,13 @@
+{
+  "feature": "esperando-cliente",
+  "status": "open",
+  "mode": "solo",
+  "branch": "feat/esperando-cliente",
+  "base_sha": "fe571ac1c3c544f318df4d7c31708a5b18989b8c",
+  "engram_project": "zentik-backend",
+  "enforcement": "ci",
+  "checker_version": "0.1.0",
+  "created_at": "2026-12-11T12:31:07.964Z",
+  "approvals": [],
+  "waivers": []
+}
