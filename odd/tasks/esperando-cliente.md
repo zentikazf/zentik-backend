@@ -131,3 +131,4 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
   - Questions for T10 or the owner (not in the spec):
     - `COUNTERS_STATUSES` leaves waiting tickets out of the inbox counters.
     - `dashboard.service.ts:26` `ACTIVE_STATUSES` leaves WAITING_CLIENT out of the dashboard breakdown.
+- L13 (2026-12-11): per L10 (1A) the native review was retried once over 94affb5..f4dfc72 (T5-T8, escalated item 4; lenses risk, resilience, reliability). It was granted, then the bound STATUS failed again with `operation_timeout`. That is the 4th time. Not retried; T9's `/cto-flow:verify esperando-cliente` is the independent check. Backend T4-T8 is done: full suite 1841/1841, tsc 0 errors. Next: T9 needs the owner to start Docker (apply the migration locally with `prisma migrate dev`) and to type `/cto-flow:verify esperando-cliente`, then OK for the PR. T10 (front) starts in the zentik repo.
