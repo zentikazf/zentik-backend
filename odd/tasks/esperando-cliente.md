@@ -43,7 +43,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
 | T10 | R1-R12 | front (ODD), delegated | done (zentik 7e0afcb) | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
 | T11 | R21, R22 (S10) | inline | blocked: spec amended, waits for the owner's new approval | portal `closedByInactivity` (portal.service.ts getTickets, getTicketDetail); dashboard `ACTIVE_STATUSES` + WAITING_CLIENT |
-| T12 | S10 (2A, 3A; front of 1A, 4A) | front (ODD), inline | pending | zentik: portal label "Esperando tu respuesta", portal reads `closedByInactivity`, Resumen "siguen abiertos" includes waiting tickets, dashboard modal shows the WAITING_CLIENT bucket |
+| T12 | S10 (2A, 3A; front of 1A, 4A) | front (ODD), inline | done (zentik 8e0a07c) | zentik: portal label "Esperando tu respuesta", portal reads `closedByInactivity`, Resumen "siguen abiertos" includes waiting tickets, dashboard modal shows the WAITING_CLIENT bucket |
 
 ## Log
 
@@ -151,3 +151,4 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 - L15 (2026-12-11, owner, verbatim): "Si acepto, implementalo y cuanto falta para terminar tus tareas?! dime lo que ya hiciste y que trata cada una así un resumen por favor". Recorded as S10.
   - 1A and 4A change backend responses that the approved spec does not cover. requirements.md gains TKWAIT-R21 (portal `closedByInactivity`) and TKWAIT-R22 (dashboard breakdown), and design.md their section. The spec needs the owner's new approval before T11's code.
   - 2A and 3A are front only (T12). 3A adds an inbox view without its own tab, OPEN + IN_PROGRESS + WAITING_CLIENT, used only by the Resumen "siguen abiertos" link; the "Abiertos" tab stays Nuevo + En curso.
+  - T12 done in zentik 8e0a07c: RED 5 failures first (3 new tests + 2 updated Resumen link tests), GREEN `node --test` 144/144, tsc 0 errors. Native assessment of 7e0afcb..8e0a07c: medium, `review_due` false (`under_budget`). Screens not checked visually.
