@@ -40,11 +40,11 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T6 | R6, R10, R15, R18 | delegated (context backstop) | done (d675aac) | the client reply in chat.service claims WAITING_CLIENT -> IN_PROGRESS before saving the message |
 | T7 | R7, R8, R9, R13, R14, R15, R16, R18 | delegated (context backstop) | done (3ea3135) | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
 | T8 | R11, R12, R20 | delegated (context backstop) | done (3ec7f19) | Resumen and ticket stats |
-| T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
+| T9 | all | inline + owner | in progress: verify PASS (run 2 of 2), PRs pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
 | T10 | R1-R12 | front (ODD), delegated | done (zentik 7e0afcb) | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
 | T11 | R21, R22 (S10) | inline | done (733db8d) | portal `closedByInactivity` (portal.service.ts getTickets, getTicketDetail); dashboard `ACTIVE_STATUSES` + WAITING_CLIENT |
 | T12 | S10 (2A, 3A; front of 1A, 4A) | front (ODD), inline | done (zentik 8e0a07c) | zentik: portal label "Esperando tu respuesta", portal reads `closedByInactivity`, Resumen "siguen abiertos" includes waiting tickets, dashboard modal shows the WAITING_CLIENT bucket |
-| T13 | R6, R17 | inline | done (this commit) | verifier run 1 blockers: the client's account owner (`clientProfile`) also ends the wait in chat; STATUS_CHANGED for Onnix on the kanban exit, client disable and client re-enable |
+| T13 | R6, R17 | inline | done (7d101fd) | verifier run 1 blockers: the client's account owner (`clientProfile`) also ends the wait in chat; STATUS_CHANGED for Onnix on the kanban exit, client disable and client re-enable |
 
 ## Log
 
@@ -169,3 +169,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
   - Blocker TKWAIT-R17: no STATUS_CHANGED was queued when the kanban moved a ticket out of WAITING_CLIENT, or when disabling or re-enabling a client closed or restored a waiting ticket. Fix: `syncTicketFromTaskMove` and both client.service helpers queue it for SUPPORT_REQUEST tickets in the same transaction and notify the dispatcher after commit. ClientModule imports OutboxModule (the same minimal module ticket, portal and chat use).
   - Evidence: RED 4 new tests failed first (owner reply, kanban exit, disable, re-enable); the non-support kanban test and the preserve assertions passed at base. GREEN: tsc 0 errors; full suite 1850/1850 (125 suites).
   - Next: `sdd.mjs evidence` and verifier run 2 of 2 (the last one).
+- L19 (2026-12-11, verification): `sdd.mjs evidence` at 7d101fd (Code-fingerprint d95b8788…): all rows Met or Waived. Verifier run 2 of 2: PASS, no blockers; verdict recorded in verify.md (Runs: 2).
+  - Advisories for the owner (no requirement asks for them): the read-only chat gate still checks only `clientId` (as at base), waiver reasons are uninformative, the pre-rollback script for Risk item 1 does not exist yet, the close claim does not condition on `waitingRemindersSent`, dragging a waiting card to TODO/BACKLOG is ignored on the ticket side.
+  - Native assessment 733db8d..7d101fd: medium, `review_due` false (`under_budget`). The verify.md workspace review closed approved and was acknowledged (review-2b9118e3abea383f).
+  - Next: `sdd.mjs close esperando-cliente`, then the PRs to develop with the owner's OK.
