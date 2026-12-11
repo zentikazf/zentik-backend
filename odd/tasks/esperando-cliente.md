@@ -32,7 +32,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T3 | - | owner | done | the owner approved the spec in PowerShell on 2026-12-11T13:00:54Z: commit 822d9a6 (spec committed in 9a5e9d2) |
 | T4 | R1, R5, R13 | inline | done (f6bc2af, 94affb5) | schema (`WAITING_CLIENT`, `CLIENT_INACTIVITY`, `waitingSince`, `waitingRemindersSent`) + `prisma migrate dev` + `businessMinutesBetween` / `businessDayStart` in sla.util. Risk item 1: own commit |
 | T5 | R1, R2, R3, R4, R5, R17, R19 | delegated (context backstop) | done (99c4928) | transitions and `enterWaiting` / `leaveWaiting` in ticket.service (update, close, kanban sync), the Onnix slug and the status labels. The SLA cron stays as is |
-| T6 | R6, R10, R15, R18 | inline | pending | the client reply in chat.service claims WAITING_CLIENT -> IN_PROGRESS before saving the message |
+| T6 | R6, R10, R15, R18 | delegated (context backstop) | done (d675aac) | the client reply in chat.service claims WAITING_CLIENT -> IN_PROGRESS before saving the message |
 | T7 | R7, R8, R9, R13, R14, R15, R16, R18 | inline | pending | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
 | T8 | R11, R12, R20 | inline | pending | Resumen and ticket stats |
 | T9 | all | inline + owner | pending | `/cto-flow:verify esperando-cliente`, then a PR to develop. Deploy order: backend, then the zentik-mcp schema re-sync, then the front. Warn the owner before any deploy that carries the migration |
@@ -83,3 +83,19 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
     - T8/T10: `COUNTERS_STATUSES` (ticket.service.ts:253) leaves waiting tickets out of the inbox counters.
     - Kanban moves have never queued STATUS_CHANGED to Onnix. A wait that ends through the kanban (DONE) sends nothing, the same as any kanban resolve today.
     - updateTicket reads outside its transaction and writes unconditionally. Only the claims in T6/T7 protect the race (R15).
+- L9 (2026-12-11): T6 done, commit d675aac. A writer wrote it (named reason: context backstop); the parent reviewed the diff and re-ran the chat tests plus the DI-graph test: 64/64.
+  - `ticket/ticket-waiting.ts` now exports `loadBusinessCalendar`, `enterWaiting` and `leaveWaiting`. TicketService and ChatService share them; T7 must reuse them.
+  - Chat create: a client message on a WAITING_CLIENT ticket claims it with `updateMany({ id, status: WAITING_CLIENT, waitingSince })` and moves it to IN_PROGRESS, in the same transaction as the message.
+    - If the claim wins: a SYSTEM STATUS_CHANGE event, Onnix STATUS_CHANGED (support only), and `ticket.updated` after commit.
+    - If the claim loses: the status is re-read. RESOLVED or CLOSED rejects with TICKET_RESOLVED_READ_ONLY and saves nothing; anything else saves the message unchanged.
+    - This refines design.md ("if the claim fails, reject") so that a client never loses a message to a concurrent staff move.
+  - DI: ChatModule registers TicketEventsService as a local provider. Importing TicketModule would close the cycle Ticket → Chat → Ticket. The service has no state and depends only on PrismaService.
+  - Evidence:
+    - RED: 5 of 9 new tests failed first. R10, R15-staff-moved and both preserve tests pass at base by construction.
+    - GREEN: tsc 0 errors; full suite 1810/1810.
+  - Advisory: if staff leaves and re-enters the wait between the channel read and the claim, the message is saved and the ticket stays waiting. That needs a rare double move.
+  - Native review unavailable.
+    - The pending T5 slice 94affb5..dbaf44f and the combined 94affb5..d675aac (escalated, item 4; lenses risk, resilience, reliability) were both granted.
+    - In both, the bound STATUS after START failed with `operation_timeout` ("context deadline exceeded", retry_safe false, manual_action_required): 3 failures in all, gentle-ai 4.4.0.
+    - The machine was idle (CPU 28%), and the worktree was clean on the last attempt.
+    - Not retried further. This is pending the owner's decision.
