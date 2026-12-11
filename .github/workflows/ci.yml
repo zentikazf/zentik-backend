@@ -1,0 +1,134 @@
+# CI del backend: tests y build en cada PR a develop o main y en cada push a esas ramas; sdd-check
+# en los PR, menos la promoción develop -> main. Los tres jobs son los checks obligatorios de la
+# branch protection de develop y main.
+# pnpm y Node se fijan a las mismas versiones que el Dockerfile (pnpm 9.15.0, node 20), así un
+# lockfile que pasa acá también pasa el `pnpm install --frozen-lockfile` del deploy.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # En los PR, un push nuevo cancela el run anterior. En develop y main el grupo es el commit: cada merge
+  # tiene su propio run completo, sin cancelar ni reemplazar los de otros merges.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prisma generate
+      # Los tests mockean Prisma y servicios externos: no necesitan base de datos ni secretos.
+      - run: pnpm exec jest --ci
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # `pnpm build` ya corre `prisma generate` antes de tsc.
+      - run: pnpm build
+
+  # sdd-check de cto-flow: corre `sdd.mjs check` completo sobre cada spec SDD que el PR toca
+  # (docs/specs/<feature>/). Verifica lint, aprobación, hashes del texto aprobado, la matriz de
+  # evidencia (corre jest en HEAD y en base_sha), el veredicto, la living spec y los risk paths.
+  # - Se mira el status de la spec solo a través del check: una spec abierta falla ("not closed"), así
+  #   que el PR no se puede mergear hasta que la spec se cierre; una cerrada tiene que pasar todo.
+  # - Corre sobre el commit de cabeza del PR, no sobre el merge commit: el veredicto está atado a la
+  #   huella del código (git ls-tree) que se registró al cerrar, y el merge commit trae además lo que
+  #   develop avanzó.
+  # - Solo las specs que toca el PR (cualquier archivo de su carpeta): las cerradas en PRs anteriores ya
+  #   pasaron este check al mergearse.
+  # - En todo PR menos la promoción develop -> main (un hotfix directo a main sí lo corre). En la
+  #   promoción cada spec ya pasó el check al entrar a develop, y como su veredicto está atado a la
+  #   huella del commit donde se cerró, volver a chequearla fallaría siempre. Un job salteado cuenta
+  #   como exitoso en los checks obligatorios. La promoción se reconoce por las dos ramas y porque
+  #   la cabeza es de este mismo repo: un PR a main desde la rama develop de un fork sí lo corre.
+  # El checker es una copia de cto-flow 0.1.0 (marketplace cto-josu, commit 956b190) en tools/cto-flow/.
+  # Para actualizarlo, volver a copiar bin/sdd.mjs y bin/lib/sdd-*.mjs del plugin.
+  sdd-check:
+    if: github.event_name == 'pull_request' && !(github.base_ref == 'main' && github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0 # el check compara contra el commit de la aprobación, base_sha y la rama destino
+
+      # Una spec cuenta como tocada si el PR cambia cualquier archivo de docs/specs/<feature>/ (sdd.json,
+      # el texto aprobado, verify.md...). capabilities/ es la living spec, no una feature.
+      # Falla cerrado: si git diff falla, o un nombre de feature no es válido, el job falla. --no-renames:
+      # un archivo movido fuera de la carpeta de una spec cuenta también para la carpeta de origen.
+      # Si el PR borra la carpeta entera de una spec, se avisa y no se chequea; si la carpeta queda sin
+      # sdd.json, el check falla. Editar después la carpeta de una spec ya cerrada vuelve a correr el check
+      # completo: el texto aprobado no se toca; lo vivo está en capabilities/.
+      - name: Specs SDD que toca el PR
+        id: specs
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only --no-renames "origin/$BASE_REF...HEAD" -- docs/specs/)
+          names=$(printf '%s\n' "$changed" | awk -F/ 'NF >= 4 && $3 != "capabilities" { print $3 }' | sort -u)
+          features=""
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            if ! [[ "$f" =~ ^([a-z0-9][a-z0-9-]*|_project)$ ]]; then echo "::error::nombre de spec inválido: '$f'"; exit 1; fi
+            if [ ! -d "docs/specs/$f" ]; then echo "::warning::el PR borra docs/specs/$f/ entera: no se chequea"; continue; fi
+            features="$features $f"
+          done <<< "$names"
+          features="${features# }"
+          echo "Specs tocadas: ${features:-ninguna}"
+          echo "features=$features" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+        if: steps.specs.outputs.features != ''
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        if: steps.specs.outputs.features != ''
+        with:
+          node-version: '20'
+          cache: pnpm
+      - name: Install deps
+        if: steps.specs.outputs.features != ''
+        run: pnpm install --frozen-lockfile && pnpm exec prisma generate
+
+      - name: sdd-check
+        if: steps.specs.outputs.features != ''
+        env:
+          FEATURES: ${{ steps.specs.outputs.features }}
+        run: |
+          rc=0
+          for feature in $FEATURES; do
+            echo "== $feature"
+            node tools/cto-flow/bin/sdd.mjs check "$feature" || rc=1
+          done
+          exit $rc
