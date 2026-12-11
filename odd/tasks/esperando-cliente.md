@@ -158,3 +158,8 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
   - Evidence: RED 3 of the new tests failed first (select without `closeReason`, no `closedByInactivity`, status filter without WAITING_CLIENT); the TICKET_NOT_FOUND preserve test passed at base. GREEN: tsc 0 errors; full suite 1845/1845.
   - Native assessment 94affb5..733db8d: medium, `review_due` false (`under_budget`).
   - Next: T9.
+- L17 (2026-12-11, owner, verbatim): "perfecto, hazlo, entonces ya terminaste esta tarea es así? responder breve, y como lo pruebo desde el stagging a que esta apuntando la rama dev? ya que ese es el stagging? puedo probar? ya funciona? como puedo probar desde stagging antes de pasar a produ? responder breve todo por favor". Accepts 1A (fix the cto-flow base-run bug) and 2A (waive the rows that need mutation).
+  - T9, first `sdd.mjs evidence`: every base cell read "base 0/n". Cause: cto-flow `runTests` keyed jest-junit's relative `file` against the process cwd, not the base worktree, so no base case matched HEAD. Reproduced by hand: the R19 test passes 4/4 at base. Fixed in skills-cto-josu 5232d09 (branch feat/cto-flow, not pushed) with a RED test; cto-flow suite 131/131.
+  - Second evidence (fixed): R19 and R20 Met. R2, R4 and R10 "already pass at base": the old code already rejected those transitions, left non-OPEN/IN_PROGRESS tickets out of the SLA job and made closed chats read-only. requirements.md marks them `Kind: preserve`; the spec needs the owner's new approval.
+  - The other 17 rows read "Unverified: mutation not configured" (no mutation_command in sdd.config.json). Per 2A the owner waives them in their own terminal after the approval: R1, R3, R5-R9, R11-R18, R21, R22.
+  - Verifier runs so far: 0 of 2.

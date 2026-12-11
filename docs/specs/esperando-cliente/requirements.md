@@ -37,6 +37,7 @@ Source: S1, S3, S9
 ### TKWAIT-R2
 IF a staff member requests WAITING_CLIENT for a ticket whose status is RESOLVED or CLOSED, THEN the system SHALL reject the change with the same error that `validateStatusTransition` returns for any other forbidden transition.
 Source: S9
+Kind: preserve
 
 ### TKWAIT-R3
 WHEN a ticket moves from OPEN to WAITING_CLIENT and has no first response recorded, the system SHALL record the moment of the change as its first response.
@@ -45,6 +46,7 @@ Source: S9
 ### TKWAIT-R4
 WHILE a ticket is in WAITING_CLIENT, the system SHALL leave its SLA response breach flag, its SLA resolution breach flag and its SLA warning untouched when the SLA job runs, even after its deadlines pass.
 Source: S3, S4
+Kind: preserve
 
 ### TKWAIT-R5
 WHEN a ticket leaves WAITING_CLIENT for IN_PROGRESS or RESOLVED, the system SHALL move its resolution deadline later by the business minutes the ticket spent in the wait, counted with the organization's business hours and holidays.
@@ -69,6 +71,7 @@ Source: S6, S7
 ### TKWAIT-R10
 IF a client user sends a message in the chat of a ticket closed for client inactivity, THEN the system SHALL reject the message with the error code `TICKET_RESOLVED_READ_ONLY`.
 Source: S6
+Kind: preserve
 
 ### TKWAIT-R11
 The system SHALL exclude tickets closed for client inactivity from the SLA counts (with SLA, on time, breached) of `GET /organizations/:orgId/tickets/summary` and report how many there are in a separate `closedByInactivity` count.
