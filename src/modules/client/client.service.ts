@@ -15,6 +15,7 @@ import { EmailInvitationService } from '../../infrastructure/email/email-invitat
 import { OnboardingService } from '../auth/onboarding/onboarding.service';
 import { ClientBillingService } from '../client-billing/client-billing.service';
 import { enterWaiting, leaveWaiting } from '../ticket/ticket-waiting';
+import { OutboxService } from '../sync/outbox.service';
 
 // Buckets de movimiento del ledger de horas (String libre en el schema).
 // Filtro opcional de `getHoursSummary`: ausente ⇒ todos los tipos (incl. INTERNAL);
@@ -94,6 +95,9 @@ export class ClientService {
     private readonly clientBillingService: ClientBillingService,
     // #80 R5.9: avisa a la bandeja los tickets que cierra o restaura el cambio de estado del cliente.
     private readonly eventEmitter: EventEmitter2,
+    // esperando-cliente (TKWAIT-R17): avisa a Onnix los tickets de soporte que salen de la espera
+    // o vuelven a ella al deshabilitar o reactivar el cliente.
+    private readonly outbox: OutboxService,
   ) {}
 
   async create(orgId: string, dto: CreateClientDto) {
@@ -372,6 +376,7 @@ export class ClientService {
     const affected = await this.prisma.$transaction(async (tx) => {
       let closed: Array<{ id: string; status: TicketStatus }> = [];
       let restored: Array<{ id: string }> = [];
+      let enqueued = false;
 
       // Update client status
       await tx.client.update({
@@ -395,15 +400,16 @@ export class ClientService {
           await tx.session.deleteMany({ where: { userId: { in: userIds } } });
         }
 
-        closed = await this.closeOpenTicketsForDisabledClient(tx, clientId, userId);
+        ({ closed, enqueued } = await this.closeOpenTicketsForDisabledClient(tx, clientId, userId));
       }
 
       if (newStatus === 'ACTIVE') {
-        restored = await this.restoreTicketsForReactivatedClient(tx, clientId, userId);
+        ({ restored, enqueued } = await this.restoreTicketsForReactivatedClient(tx, clientId, userId));
       }
 
-      return { closed, restored };
+      return { closed, restored, enqueued };
     });
+    if (affected.enqueued) this.outbox.notifyEnqueued();
 
     // #80 R5.9: la bandeja y sus contadores se enteran sin recargar. Después del commit, un evento por
     // ticket. Al restaurar, `ticket.updated` va SIN `status` a propósito: con estado, el listener de
@@ -463,16 +469,25 @@ export class ClientService {
     tx: Prisma.TransactionClient,
     clientId: string,
     userId: string,
-  ): Promise<Array<{ id: string; status: TicketStatus }>> {
+  ): Promise<{ closed: Array<{ id: string; status: TicketStatus }>; enqueued: boolean }> {
     // esperando-cliente: WAITING_CLIENT también se cierra, así un cliente deshabilitado no
     // recibe recordatorios ni el cierre por inactividad. Sale de la espera por leaveWaiting.
     const openTickets = await tx.ticket.findMany({
       where: { clientId, status: { in: ['OPEN', 'IN_PROGRESS', 'IN_REVIEW', 'WAITING_CLIENT'] } },
-      select: { id: true, status: true, organizationId: true, waitingSince: true, resolutionDeadline: true },
+      select: {
+        id: true,
+        status: true,
+        organizationId: true,
+        category: true,
+        waitingSince: true,
+        resolutionDeadline: true,
+      },
     });
     const now = new Date();
+    let enqueued = false;
     for (const t of openTickets) {
       const waitExit = t.status === 'WAITING_CLIENT' ? await leaveWaiting(tx, t, now) : {};
+      if (t.status === 'WAITING_CLIENT' && (await this.enqueueWaitingChange(tx, t))) enqueued = true;
       await tx.ticket.update({
         where: { id: t.id },
         data: {
@@ -498,7 +513,7 @@ export class ClientService {
         },
       });
     }
-    return openTickets;
+    return { closed: openTickets, enqueued };
   }
 
   /**
@@ -522,14 +537,15 @@ export class ClientService {
     tx: Prisma.TransactionClient,
     clientId: string,
     userId: string,
-  ): Promise<Array<{ id: string }>> {
+  ): Promise<{ restored: Array<{ id: string }>; enqueued: boolean }> {
     // esperando-cliente (TKWAIT-R16): un cierre por inactividad tiene closeReason
     // CLIENT_INACTIVITY, así que este `where` lo deja CLOSED.
     const closedTickets = await tx.ticket.findMany({
       where: { clientId, status: 'CLOSED', closeReason: null },
-      select: { id: true, status: true, firstResponseAt: true },
+      select: { id: true, status: true, organizationId: true, category: true, firstResponseAt: true },
     });
     const now = new Date();
+    let enqueued = false;
     for (const t of closedTickets) {
       // El `fromValue` (estado natural) viene del evento de cierre por
       // deshabilitación — el único STATUS_CHANGE→CLOSED que escribimos.
@@ -563,8 +579,27 @@ export class ClientService {
           metadata: { reason: 'CLIENT_REACTIVATED' },
         },
       });
+      if (restoreTo === 'WAITING_CLIENT' && (await this.enqueueWaitingChange(tx, t))) enqueued = true;
     }
-    return closedTickets;
+    return { restored: closedTickets, enqueued };
+  }
+
+  /**
+   * esperando-cliente (TKWAIT-R17): fila STATUS_CHANGED de Onnix para un ticket que sale de la
+   * espera o vuelve a ella, en la misma tx. Solo los tickets de soporte están en el scope de la
+   * integración; el flag y la whitelist los aplica `enqueueTx`. Devuelve si escribió la fila.
+   */
+  private async enqueueWaitingChange(
+    tx: Prisma.TransactionClient,
+    ticket: { id: string; organizationId: string; category: string },
+  ): Promise<boolean> {
+    if (ticket.category !== 'SUPPORT_REQUEST') return false;
+    return this.outbox.enqueueTx(tx, {
+      eventType: 'STATUS_CHANGED',
+      aggregateId: ticket.id,
+      organizationId: ticket.organizationId,
+      payload: { ticketId: ticket.id },
+    });
   }
 
   async createClientUser(orgId: string, clientId: string, dto: CreateClientUserDto) {

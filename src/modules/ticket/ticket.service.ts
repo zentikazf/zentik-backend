@@ -1638,6 +1638,7 @@ export class TicketService {
         id: true,
         status: true,
         organizationId: true,
+        category: true,
         firstResponseAt: true,
         resolvedAt: true,
         resolutionDeadline: true,
@@ -1718,10 +1719,21 @@ export class TicketService {
       data.resolvedAt = new Date();
     }
 
+    // esperando-cliente (TKWAIT-R17): salir de la espera desde el tablero también avisa a
+    // Onnix. Solo ese caso: el resto de los movimientos del tablero sigue sin encolar.
+    let outboxEnqueued = false;
     const updated = await this.prisma.$transaction(async (tx) => {
       // esperando-cliente: mover la tarjeta también cierra la espera (TKWAIT-R5).
       if (ticket.status === 'WAITING_CLIENT') {
         Object.assign(data, await leaveWaiting(tx, ticket, new Date()));
+        if (ticket.category === 'SUPPORT_REQUEST') {
+          outboxEnqueued = await this.outbox.enqueueTx(tx, {
+            eventType: 'STATUS_CHANGED',
+            aggregateId: ticket.id,
+            organizationId: ticket.organizationId,
+            payload: { ticketId: ticket.id },
+          });
+        }
       }
       const result = await tx.ticket.update({
         where: { id: ticket.id },
@@ -1782,6 +1794,7 @@ export class TicketService {
       }
       return result;
     });
+    if (outboxEnqueued) this.outbox.notifyEnqueued();
 
     this.eventEmitter.emit('ticket.updated', {
       ...domainEvent('ticket.updated', 'ticket', ticket.id, ticket.organizationId, userId),

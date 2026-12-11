@@ -469,7 +469,9 @@ export class MessageService {
     const [sender, channel] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
-        select: { clientId: true },
+        // esperando-cliente (TKWAIT-R6): `clientProfile` reconoce al dueño de la cuenta del
+        // cliente, que tiene `clientId: null` y queda ligado por `Client.userId`.
+        select: { clientId: true, clientProfile: { select: { id: true } } },
       }),
       this.prisma.channel.findUnique({
         where: { id: channelId },
@@ -516,9 +518,11 @@ export class MessageService {
       ticket && ticket.category === 'SUPPORT_REQUEST' ? ticket : null;
 
     // esperando-cliente (TKWAIT-R6): la respuesta de un cliente a un ticket en
-    // espera lo devuelve al equipo. El mensaje del staff no cambia nada.
+    // espera lo devuelve al equipo, sea un usuario del cliente o el dueño de la
+    // cuenta. El mensaje del staff no cambia nada.
+    const isClientSender = Boolean(sender?.clientId || sender?.clientProfile);
     const waitingTicket =
-      sender?.clientId && ticket?.status === 'WAITING_CLIENT' ? ticket : null;
+      isClientSender && ticket?.status === 'WAITING_CLIENT' ? ticket : null;
 
     // La transaccion se abre SOLO cuando hay algo que encolar, y es a proposito.
     // Envolver SIEMPRE las 4 escrituras (como quedo en el primer pase de #50)

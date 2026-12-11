@@ -62,9 +62,16 @@ describe('MessageService.create — client reply on a waiting ticket (TKWAIT)', 
     };
   }
 
-  /** Sender (client or staff) and the ticket behind the channel. */
-  function arrange(sender: 'client' | 'staff', ticket: Record<string, unknown>) {
-    prisma.user.findUnique.mockResolvedValue({ clientId: sender === 'client' ? CLIENT : null } as never);
+  /**
+   * Sender and the ticket behind the channel. A client sub-user carries `clientId`; the
+   * client's account owner has `clientId: null` and is linked through `Client.userId`
+   * (`clientProfile`); staff has neither.
+   */
+  function arrange(sender: 'client' | 'owner' | 'staff', ticket: Record<string, unknown>) {
+    prisma.user.findUnique.mockResolvedValue({
+      clientId: sender === 'client' ? CLIENT : null,
+      clientProfile: sender === 'owner' ? { id: CLIENT } : null,
+    } as never);
     prisma.channel.findUnique.mockResolvedValue({ ticket } as never);
   }
 
@@ -152,6 +159,24 @@ describe('MessageService.create — client reply on a waiting ticket (TKWAIT)', 
       'message.sent',
       expect.objectContaining({ messageId: MESSAGE, channelId: CHANNEL, userId: CLIENT_USER }),
     );
+  });
+
+  it('[TKWAIT-R6] a message from the client account owner on a WAITING_CLIENT ticket also claims it back to IN_PROGRESS', async () => {
+    arrange('owner', waitingTicket());
+
+    await service.create(CHANNEL, CLIENT_USER, dto);
+
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { id: CLIENT_USER },
+      select: { clientId: true, clientProfile: { select: { id: true } } },
+    });
+    expect(tx.ticket.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.ticket.updateMany).toHaveBeenCalledWith({
+      where: { id: TICKET, status: 'WAITING_CLIENT', waitingSince: WAIT_START },
+      data: { status: 'IN_PROGRESS', waitingSince: null, resolutionDeadline: new Date('2026-06-22T20:00:00Z') },
+    });
+    expect(events.writeEventTx).toHaveBeenCalledTimes(1);
+    expect(ticketUpdatedEmits()).toHaveLength(1);
   });
 
   it('[TKWAIT-R18] the status change of a client reply writes a SYSTEM STATUS_CHANGE event and emits ticket.updated after commit', async () => {

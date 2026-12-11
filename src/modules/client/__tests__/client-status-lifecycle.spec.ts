@@ -6,6 +6,7 @@ import { PrismaService } from '../../../database/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { EmailInvitationService } from '../../../infrastructure/email/email-invitation.service';
 import { OnboardingService } from '../../auth/onboarding/onboarding.service';
+import { OutboxService } from '../../sync/outbox.service';
 import { mockClientBilling } from './client-billing-rollup.mock';
 
 /**
@@ -229,6 +230,9 @@ describe('ClientService.changeStatus — tickets waiting on the client (TKWAIT)'
   let txs: Array<DeepMockProxy<Prisma.TransactionClient>>;
   let ticketRows: Array<Record<string, unknown>>;
   let fromValueByTicket: Record<string, string>;
+  let outbox: DeepMockProxy<OutboxService>;
+  /** What happened, in order: each commit and each Onnix notify. */
+  let order: string[];
 
   const ORG = 'org-1';
   const CLIENT = 'client-1';
@@ -239,6 +243,12 @@ describe('ClientService.changeStatus — tickets waiting on the client (TKWAIT)'
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(NOW);
     prisma = mockDeep<PrismaService>();
+    outbox = mockDeep<OutboxService>();
+    order = [];
+    outbox.enqueueTx.mockResolvedValue(true);
+    outbox.notifyEnqueued.mockImplementation(() => {
+      order.push('notify');
+    });
     service = new ClientService(
       prisma,
       mockDeep<AuditService>(),
@@ -246,6 +256,7 @@ describe('ClientService.changeStatus — tickets waiting on the client (TKWAIT)'
       mockDeep<OnboardingService>(),
       mockClientBilling(),
       mockDeep<EventEmitter2>(),
+      outbox,
     );
     prisma.client.findFirst.mockResolvedValue({
       id: CLIENT,
@@ -280,13 +291,20 @@ describe('ClientService.changeStatus — tickets waiting on the client (TKWAIT)'
           fromValueByTicket[args.where.ticketId] ? { fromValue: fromValueByTicket[args.where.ticketId] } : null,
         )) as never);
       txs.push(tx);
-      return (cb as (t: Prisma.TransactionClient) => Promise<unknown>)(tx);
+      const out = await (cb as (t: Prisma.TransactionClient) => Promise<unknown>)(tx);
+      order.push('commit');
+      return out;
     });
   });
 
   afterEach(() => {
     jest.useRealTimers();
   });
+
+  /** The `ticket.findMany` select of the first transaction. */
+  function ticketSelect() {
+    return (txs[0].ticket.findMany.mock.calls[0][0] as { select: Record<string, unknown> }).select;
+  }
 
   /** Every ticket write of the call, as `{ where, data }`. */
   function ticketWrites() {
@@ -366,6 +384,41 @@ describe('ClientService.changeStatus — tickets waiting on the client (TKWAIT)'
     ]);
   });
 
+  it('[TKWAIT-R17] disabling a client queues STATUS_CHANGED for Onnix for each support ticket that leaves WAITING_CLIENT', async () => {
+    const waiting = { clientId: CLIENT, organizationId: ORG, status: 'WAITING_CLIENT', waitingSince: WAIT_START, resolutionDeadline: null };
+    ticketRows = [
+      { id: 't-support', category: 'SUPPORT_REQUEST', ...waiting },
+      { id: 't-dev', category: 'NEW_DEVELOPMENT', ...waiting },
+      { id: 't-open', category: 'SUPPORT_REQUEST', clientId: CLIENT, organizationId: ORG, status: 'OPEN', waitingSince: null, resolutionDeadline: null },
+    ];
+
+    await service.changeStatus(ORG, CLIENT, 'DISABLED', ACTOR);
+
+    expect(ticketSelect()).toMatchObject({ category: true, organizationId: true });
+    expect(outbox.enqueueTx.mock.calls).toEqual([
+      [txs[0], { eventType: 'STATUS_CHANGED', aggregateId: 't-support', organizationId: ORG, payload: { ticketId: 't-support' } }],
+    ]);
+    expect(order).toEqual(['commit', 'notify']);
+  });
+
+  it('[TKWAIT-R17] re-enabling a client queues STATUS_CHANGED for Onnix for each support ticket restored to WAITING_CLIENT', async () => {
+    const closed = { clientId: CLIENT, organizationId: ORG, status: 'CLOSED', closeReason: null, firstResponseAt: WAIT_START };
+    ticketRows = [
+      { id: 't-support', category: 'SUPPORT_REQUEST', ...closed },
+      { id: 't-dev', category: 'NEW_DEVELOPMENT', ...closed },
+      { id: 't-progress', category: 'SUPPORT_REQUEST', ...closed },
+    ];
+    fromValueByTicket = { 't-support': 'WAITING_CLIENT', 't-dev': 'WAITING_CLIENT', 't-progress': 'IN_PROGRESS' };
+
+    await service.changeStatus(ORG, CLIENT, 'ACTIVE', ACTOR);
+
+    expect(ticketSelect()).toMatchObject({ category: true, organizationId: true });
+    expect(outbox.enqueueTx.mock.calls).toEqual([
+      [txs[0], { eventType: 'STATUS_CHANGED', aggregateId: 't-support', organizationId: ORG, payload: { ticketId: 't-support' } }],
+    ]);
+    expect(order).toEqual(['commit', 'notify']);
+  });
+
   it('[TKWAIT-R16] preserve: disabling and re-enabling a client handles an OPEN ticket exactly as before', async () => {
     ticketRows = [{ id: 't-open', clientId: CLIENT, organizationId: ORG, status: 'OPEN', waitingSince: null, resolutionDeadline: null }];
     await service.changeStatus(ORG, CLIENT, 'DISABLED', ACTOR);
@@ -388,5 +441,7 @@ describe('ClientService.changeStatus — tickets waiting on the client (TKWAIT)'
         data: { status: 'OPEN', closedAt: null, closeReason: null, closeNote: null, closedByUserId: null },
       },
     ]);
+    expect(outbox.enqueueTx).not.toHaveBeenCalled();
+    expect(outbox.notifyEnqueued).not.toHaveBeenCalled();
   });
 });

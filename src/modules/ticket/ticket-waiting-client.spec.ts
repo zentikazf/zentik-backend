@@ -131,6 +131,7 @@ describe('TicketService — waiting on the client (TKWAIT)', () => {
       id: TICKET,
       status,
       organizationId: ORG,
+      category: 'SUPPORT_REQUEST',
       firstResponseAt: null,
       resolvedAt: null,
       resolutionDeadline: null,
@@ -323,6 +324,41 @@ describe('TicketService — waiting on the client (TKWAIT)', () => {
     ]);
   });
 
+  it('[TKWAIT-R17] a kanban move out of WAITING_CLIENT queues STATUS_CHANGED for Onnix in the same transaction', async () => {
+    jest.useFakeTimers().setSystemTime(WAIT_END);
+    stubKanbanTicket('WAITING_CLIENT', {
+      firstResponseAt: EARLIER,
+      waitingSince: WAIT_START,
+      resolutionDeadline: DEADLINE,
+    });
+
+    await service.syncTicketFromTaskMove(TASK, 'DONE', USER);
+
+    expect(prisma.ticket.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ category: true }) }),
+    );
+    expect(outbox.enqueueTx.mock.calls).toEqual([
+      [lastTx, { eventType: 'STATUS_CHANGED', aggregateId: TICKET, organizationId: ORG, payload: { ticketId: TICKET } }],
+    ]);
+    expect(outbox.notifyEnqueued).toHaveBeenCalledTimes(1);
+  });
+
+  it('[TKWAIT-R17] a kanban move out of WAITING_CLIENT of a ticket outside the Onnix scope queues nothing', async () => {
+    jest.useFakeTimers().setSystemTime(WAIT_END);
+    stubKanbanTicket('WAITING_CLIENT', {
+      category: 'NEW_DEVELOPMENT',
+      firstResponseAt: EARLIER,
+      waitingSince: WAIT_START,
+      resolutionDeadline: DEADLINE,
+    });
+
+    await service.syncTicketFromTaskMove(TASK, 'DONE', USER);
+
+    expect(updateData()).toMatchObject({ status: 'RESOLVED', waitingSince: null });
+    expect(outbox.enqueueTx).not.toHaveBeenCalled();
+    expect(outbox.notifyEnqueued).not.toHaveBeenCalled();
+  });
+
   it("[TKWAIT-R1] reordering a waiting ticket's card in the In progress column keeps the wait", async () => {
     // The board emits task.moved with newStatus IN_PROGRESS on every move, a reorder
     // included. A waiting ticket's task already sits in IN_PROGRESS, so that is no exit.
@@ -376,6 +412,8 @@ describe('TicketService — waiting on the client (TKWAIT)', () => {
 
     expect(updateData()).toEqual({ status: 'IN_PROGRESS', firstResponseAt: WAIT_START });
     expect(lastTx.holiday.findMany).not.toHaveBeenCalled();
+    expect(outbox.enqueueTx).not.toHaveBeenCalled();
+    expect(outbox.notifyEnqueued).not.toHaveBeenCalled();
   });
 });
 

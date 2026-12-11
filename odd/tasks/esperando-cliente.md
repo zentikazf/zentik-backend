@@ -44,6 +44,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T10 | R1-R12 | front (ODD), delegated | done (zentik 7e0afcb) | zentik repo ledger `odd/tasks/esperando-cliente.md`, citing the approved IDs: status maps, transitions, portal, timeline, inbox |
 | T11 | R21, R22 (S10) | inline | done (733db8d) | portal `closedByInactivity` (portal.service.ts getTickets, getTicketDetail); dashboard `ACTIVE_STATUSES` + WAITING_CLIENT |
 | T12 | S10 (2A, 3A; front of 1A, 4A) | front (ODD), inline | done (zentik 8e0a07c) | zentik: portal label "Esperando tu respuesta", portal reads `closedByInactivity`, Resumen "siguen abiertos" includes waiting tickets, dashboard modal shows the WAITING_CLIENT bucket |
+| T13 | R6, R17 | inline | done (this commit) | verifier run 1 blockers: the client's account owner (`clientProfile`) also ends the wait in chat; STATUS_CHANGED for Onnix on the kanban exit, client disable and client re-enable |
 
 ## Log
 
@@ -163,3 +164,8 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
   - Second evidence (fixed): R19 and R20 Met. R2, R4 and R10 "already pass at base": the old code already rejected those transitions, left non-OPEN/IN_PROGRESS tickets out of the SLA job and made closed chats read-only. requirements.md marks them `Kind: preserve`; the spec needs the owner's new approval.
   - The other 17 rows read "Unverified: mutation not configured" (no mutation_command in sdd.config.json). Per 2A the owner waives them in their own terminal after the approval: R1, R3, R5-R9, R11-R18, R21, R22.
   - Verifier runs so far: 0 of 2.
+- L18 (2026-12-11, verification): the owner approved the spec again (75f2a12) and waived the 17 Unverified rows (2f881db..dd18e01). Evidence at dd18e01: all rows Met or Waived. Verifier run 1: FAIL, recorded in verify.md.
+  - Blocker TKWAIT-R6: chat.service.ts only treated `User.clientId` as a client sender, but the client's account owner has `clientId: null` and is linked through `Client.userId`. The owner's reply did not end the wait. Fix: the sender read adds `clientProfile`; the wait claim accepts either. The read-only gate keeps using `clientId` only (it already did so at base; reported to the owner, not changed).
+  - Blocker TKWAIT-R17: no STATUS_CHANGED was queued when the kanban moved a ticket out of WAITING_CLIENT, or when disabling or re-enabling a client closed or restored a waiting ticket. Fix: `syncTicketFromTaskMove` and both client.service helpers queue it for SUPPORT_REQUEST tickets in the same transaction and notify the dispatcher after commit. ClientModule imports OutboxModule (the same minimal module ticket, portal and chat use).
+  - Evidence: RED 4 new tests failed first (owner reply, kanban exit, disable, re-enable); the non-support kanban test and the preserve assertions passed at base. GREEN: tsc 0 errors; full suite 1850/1850 (125 suites).
+  - Next: `sdd.mjs evidence` and verifier run 2 of 2 (the last one).
