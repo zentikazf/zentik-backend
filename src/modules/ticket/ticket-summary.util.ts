@@ -153,7 +153,14 @@ export function summarizeTickets(
   const breached = tickets.filter(isBreached);
   const resolved = tickets.filter((t) => t.status === 'RESOLVED');
 
-  const byStatus: Record<TicketStatus, number> = { OPEN: 0, IN_PROGRESS: 0, IN_REVIEW: 0, RESOLVED: 0, CLOSED: 0 };
+  const byStatus: Record<TicketStatus, number> = {
+    OPEN: 0,
+    IN_PROGRESS: 0,
+    IN_REVIEW: 0,
+    RESOLVED: 0,
+    CLOSED: 0,
+    WAITING_CLIENT: 0,
+  };
   const byDay = Array.from({ length: range.days }, (_, i) => ({
     day: addDays(range.from, i),
     created: 0,

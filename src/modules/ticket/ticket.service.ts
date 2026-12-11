@@ -143,6 +143,8 @@ const ALLOWED_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
   IN_REVIEW:   ['IN_PROGRESS', 'RESOLVED', 'CLOSED'],
   RESOLVED:    ['IN_PROGRESS'],
   CLOSED:      ['OPEN'],
+  // esperando-cliente: salir de la espera retoma, resuelve o cancela (TKWAIT-R5).
+  WAITING_CLIENT: ['IN_PROGRESS', 'RESOLVED', 'CLOSED'],
 };
 
 // ─── Reapertura (#71 B3) ───────────────────────────────────────────────
@@ -285,6 +287,7 @@ function mapTicketStatusToTaskStatus(
     case 'OPEN':
       return hasAssignee ? 'TODO' : 'BACKLOG';
     case 'IN_PROGRESS':
+    case 'WAITING_CLIENT': // la tarea sigue abierta mientras se espera al cliente
       return 'IN_PROGRESS';
     case 'IN_REVIEW':
       return 'IN_REVIEW';
@@ -492,6 +495,7 @@ export class TicketService {
       IN_REVIEW: 0,
       RESOLVED: 0,
       CLOSED: 0,
+      WAITING_CLIENT: 0,
       TOTAL: 0,
     };
 

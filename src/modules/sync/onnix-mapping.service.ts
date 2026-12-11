@@ -94,6 +94,8 @@ export class OnnixMappingService {
     IN_REVIEW: 'en_proceso',
     RESOLVED: 'resuelto',
     CLOSED: 'cerrado',
+    // Onnix no tiene "esperando cliente": para ellos sigue en proceso (TKWAIT-R17).
+    WAITING_CLIENT: 'en_proceso',
   };
 
   constructor(

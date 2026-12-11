@@ -166,6 +166,9 @@ enum TicketStatus {
   IN_REVIEW
   RESOLVED
   CLOSED
+  // esperando-cliente (TKWAIT-R1): el equipo espera una respuesta del cliente.
+  // El SLA de resolución se pausa mientras dura (ver Ticket.waitingSince).
+  WAITING_CLIENT
 }
 
 enum TicketEventType {
@@ -199,6 +202,8 @@ enum TicketCloseReason {
   DUPLICATE
   SPAM
   OTHER
+  // esperando-cliente (TKWAIT-R8): cerrado por el job al día hábil 5 de espera.
+  CLIENT_INACTIVITY
 }
 
 enum FileCategory {
@@ -1164,6 +1169,13 @@ model Ticket {
   closeNote      String?            @map("close_note")
   closedAt       DateTime?          @map("closed_at")
   closedByUserId String?            @map("closed_by_user_id")
+
+  // Espera del cliente (esperando-cliente). waitingSince != null solo mientras
+  // status = WAITING_CLIENT; al salir se corre resolutionDeadline por los minutos
+  // hábiles esperados. waitingRemindersSent: recordatorios enviados en esta espera
+  // (0, 1 = día 2, 2 = día 4); se reinicia al volver a entrar (TKWAIT-R13/R14).
+  waitingSince         DateTime? @map("waiting_since")
+  waitingRemindersSent Int       @default(0) @map("waiting_reminders_sent")
 
   // Integracion Onnix (feature #13): code externo (TK-...) devuelto por Onnix
   // al replicar el ticket via outbox. Aditivo, nullable, sin FK. NO se sincroniza

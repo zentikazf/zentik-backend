@@ -148,6 +148,7 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
       IN_REVIEW: 1,
       RESOLVED: 2,
       CLOSED: 1,
+      WAITING_CLIENT: 0,
     });
     expect(summarizeTickets([], RANGE, 0, 0).byStatus).toEqual({
       OPEN: 0,
@@ -155,6 +156,7 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
       IN_REVIEW: 0,
       RESOLVED: 0,
       CLOSED: 0,
+      WAITING_CLIENT: 0,
     });
   });
 
