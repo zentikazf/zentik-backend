@@ -31,7 +31,7 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
 | T2 | - | inline | done | `sdd.mjs lint esperando-cliente` prints `lint: ok`; every S# is cited |
 | T3 | - | owner | done | the owner approved the spec in PowerShell on 2026-12-11T13:00:54Z: commit 822d9a6 (spec committed in 9a5e9d2) |
 | T4 | R1, R5, R13 | inline | done (f6bc2af, 94affb5) | schema (`WAITING_CLIENT`, `CLIENT_INACTIVITY`, `waitingSince`, `waitingRemindersSent`) + `prisma migrate dev` + `businessMinutesBetween` / `businessDayStart` in sla.util. Risk item 1: own commit |
-| T5 | R1, R2, R3, R5, R17, R19 | inline | pending | transitions and `enterWaiting` / `leaveWaiting` in ticket.service (update, close, kanban sync), the Onnix slug and the status labels. The SLA cron stays as is |
+| T5 | R1, R2, R3, R4, R5, R17, R19 | delegated (context backstop) | done (99c4928) | transitions and `enterWaiting` / `leaveWaiting` in ticket.service (update, close, kanban sync), the Onnix slug and the status labels. The SLA cron stays as is |
 | T6 | R6, R10, R15, R18 | inline | pending | the client reply in chat.service claims WAITING_CLIENT -> IN_PROGRESS before saving the message |
 | T7 | R7, R8, R9, R13, R14, R15, R16, R18 | inline | pending | `ticket-waiting-cron.service.ts`: reminders, inactivity close, client notices. Risk item 4: own commit |
 | T8 | R11, R12, R20 | inline | pending | Resumen and ticket stats |
@@ -60,3 +60,26 @@ S5 to S9 are Claude's recommendations for the open decisions. The owner accepted
     - the entry transitions, the leave-wait logic and the mapping tests land in T5;
     - the R11/R12 counts land in T8;
     - the approval record stores the approver's name and email in a public repo. That is cto-flow's mechanism; it is the owner's call.
+- L8 (2026-12-11): T5 done, commit 99c4928.
+  - Route: a bounded writer wrote it (named reason: the parent's long-session context backstop). The parent reviewed the diff against the allowed surfaces and fixed two things inline.
+  - R4 was not mapped to any task. It moved to T5, since the SLA cron must stay unchanged.
+  - Delivered in ticket.service:
+    - OPEN and IN_PROGRESS may move to WAITING_CLIENT.
+    - `enterWaiting` and `leaveWaiting` (private; they return field fragments).
+    - `loadBusinessCalendar(db, orgId)`, pulled out of createTicket.
+    - updateTicket, closeTicket and the kanban sync exit through `leaveWaiting`.
+    - Labels "Esperando al cliente" in formatStatus (notification-push) and in STATUS_LABELS (notification.listener).
+  - Parent fix 1: `TicketStatusDto` gains WAITING_CLIENT. Before it, the ValidationPipe rejected R1 over HTTP. The list status filter accepts it too.
+  - Parent fix 2: the board emits `task.moved` with newStatus IN_PROGRESS on every move, a reorder included, so a reorder would have taken a waiting ticket out of the wait. The kanban sync now ignores IN_PROGRESS for a WAITING_CLIENT ticket.
+  - Evidence:
+    - RED: 12 of 59 writer tests failed before the implementation. Each parent test failed first: the reorder test because the ticket was updated; the DTO test with "El estado no es valido".
+    - GREEN: tsc 0 errors; full suite 1801/1801.
+    - R2, R17-slug, R19 and the 3 preserve tests pass at base by design. R4 passes at base by construction (the cron filters leave WAITING_CLIENT out); `/cto-flow:verify` may flag it as a behavioral test that passes at base.
+  - Native assessment of 94affb5..99c4928: medium, `review_due` false, `under_budget`. The commit stays pending in the open slice.
+  - Open items for later tasks:
+    - T6/T7 need `enterWaiting`/`leaveWaiting` and `loadBusinessCalendar` exported or moved. The calendar query is also copied in portal.service.ts:546 and sla-resolver.service.ts:156.
+    - The closeTicket steps are inline, and they require a note and a userId. T7 must extract them for the inactivity close.
+    - T7: disabling a client (client.service.ts:467) closes only OPEN, IN_PROGRESS and IN_REVIEW, so a disabled client's waiting tickets would keep receiving reminders.
+    - T8/T10: `COUNTERS_STATUSES` (ticket.service.ts:253) leaves waiting tickets out of the inbox counters.
+    - Kanban moves have never queued STATUS_CHANGED to Onnix. A wait that ends through the kanban (DONE) sends nothing, the same as any kanban resolve today.
+    - updateTicket reads outside its transaction and writes unconditionally. Only the claims in T6/T7 protect the race (R15).
