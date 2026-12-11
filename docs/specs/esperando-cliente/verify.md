@@ -31,7 +31,7 @@ Generated: 2026-12-11T18:13:33.623Z
 | TKWAIT-R19 | proposed | SlaCronService — waiting on the client (TKWAIT) [TKWAIT-R19] OPEN and IN_PROGRESS tickets still get their breaches and the 80% warning | HEAD 1/1 pass; base 1/1 pass | src/modules/ticket/sla-cron.service.spec.ts:144 | Met |
 | TKWAIT-R20 | proposed | summarizeTickets — cuenta del resumen de Soporte (BC3) esperando-cliente (TKWAIT) [TKWAIT-R20] tickets cancelled with any other close reason are counted as today | HEAD 1/1 pass; base 1/1 pass | src/modules/ticket/ticket-summary.util.spec.ts:298 | Met |
 | TKWAIT-R21 | S10 | PortalService tickets — cierre por inactividad (esperando-cliente) [TKWAIT-R21] el listado devuelve closedByInactivity solo para CLOSED + CLIENT_INACTIVITY, sin closeReason; PortalService tickets — cierre por inactividad (esperando-cliente) [TKWAIT-R21] el detalle devuelve closedByInactivity, sin closeReason | HEAD 2/2 pass; base 0/2 pass | src/modules/portal/__tests__/portal.service.spec.ts:1140 | Waived: Unverified |
-| TKWAIT-R22 | S10 | DashboardService — días de Paraguay (#77 R3.1) desglose de tickets [TKWAIT-R22] los tickets en espera se cuentan en byStatus.WAITING_CLIENT y en el total de su categoría | HEAD 1/1 pass; base 0/1 pass | src/modules/dashboard/__tests__/dashboard-business-days.spec.ts:70 | Unverified: mutation not configured |
+| TKWAIT-R22 | S10 | DashboardService — días de Paraguay (#77 R3.1) desglose de tickets [TKWAIT-R22] los tickets en espera se cuentan en byStatus.WAITING_CLIENT y en el total de su categoría | HEAD 1/1 pass; base 0/1 pass | src/modules/dashboard/__tests__/dashboard-business-days.spec.ts:70 | Waived: Unverified |
 
 ## Removed-ID tests
 - none

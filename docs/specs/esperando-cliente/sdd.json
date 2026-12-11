@@ -235,6 +235,16 @@
         "email": "jf0981157235@gmail.com"
       },
       "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R22",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:45:06.559Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
     }
   ]
 }
