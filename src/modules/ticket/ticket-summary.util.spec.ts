@@ -25,6 +25,7 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
       resolutionDeadline: null,
       slaResponseBreached: false,
       slaResolutionBreached: false,
+      closeReason: null,
       clientId: 'c-acme',
       client: { name: 'Acme' },
       task: null,
@@ -109,6 +110,7 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
       breached: 2,
       breachedOpen: 1,
       onTime: 1,
+      closedByInactivity: 0,
       // Primera respuesta: 10, 20, 30 y 60 minutos → (20 + 30) / 2.
       firstResponseMedianMinutes: 25,
       // Resolución, solo los RESOLVED: 120 y 300 minutos.
@@ -228,10 +230,85 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
       breached: 0,
       breachedOpen: 0,
       onTime: 0,
+      closedByInactivity: 0,
       firstResponseMedianMinutes: null,
       resolutionMedianMinutes: null,
     });
     expect(summary.byClient).toEqual([]);
     expect(summary.byAssignee).toEqual([]);
+  });
+
+  describe('esperando-cliente (TKWAIT)', () => {
+    const SLA = {
+      responseDeadline: at('2026-11-14T14:00:00.000Z'),
+      resolutionDeadline: at('2026-11-15T12:00:00.000Z'),
+    };
+
+    it('[TKWAIT-R11] tickets closed for client inactivity are excluded from the SLA counts (with SLA, on time, breached) and reported in a separate closedByInactivity count', () => {
+      const tickets = [
+        // Dos cierres por inactividad, uno vencido: quedan afuera del SLA.
+        ticket({ ...SLA, status: 'CLOSED', closeReason: 'CLIENT_INACTIVITY', slaResolutionBreached: true, task: assigned(ANA) }),
+        ticket({ ...SLA, status: 'CLOSED', closeReason: 'CLIENT_INACTIVITY' }),
+        // Siguen contando: un abierto vencido, un resuelto en plazo y una cancelación por duplicado.
+        ticket({ ...SLA, status: 'OPEN', slaResponseBreached: true, task: assigned(ANA) }),
+        ticket({ ...SLA, status: 'RESOLVED', task: assigned(ANA) }),
+        ticket({ ...SLA, status: 'CLOSED', closeReason: 'DUPLICATE' }),
+        // Reabierto a mano (CLOSED → OPEN): conserva el closeReason viejo, pero ya no está cerrado.
+        ticket({ ...SLA, status: 'OPEN', closeReason: 'CLIENT_INACTIVITY' }),
+      ];
+
+      const summary = summarizeTickets(tickets, RANGE, 0, 0);
+
+      expect(summary.totals).toMatchObject({
+        created: 6,
+        withSla: 4,
+        breached: 1,
+        breachedOpen: 1,
+        onTime: 3,
+        closedByInactivity: 2,
+      });
+      expect(summary.byStatus.CLOSED).toBe(3);
+      // Todos entraron el 14/11: el vencido por inactividad tampoco suma en el día.
+      expect(summary.byDay[0]).toEqual({ day: '2026-11-14', created: 6, resolved: 1, breached: 1 });
+      // Ana: sin el cierre por inactividad, 1 en plazo de 2 con SLA (con él serían 1 de 3).
+      expect(summary.byAssignee[0]).toMatchObject({ userId: 'u-ana', count: 3, onTimePct: 50 });
+    });
+
+    it('[TKWAIT-R12] tickets in WAITING_CLIENT count under byStatus.WAITING_CLIENT and as open tickets for breachedOpen', () => {
+      const tickets = [
+        ticket({ ...SLA, status: 'WAITING_CLIENT', slaResponseBreached: true }),
+        ticket({ ...SLA, status: 'WAITING_CLIENT' }),
+        ticket({ status: 'OPEN' }),
+      ];
+
+      const summary = summarizeTickets(tickets, RANGE, 0, 0);
+
+      expect(summary.byStatus).toEqual({
+        OPEN: 1,
+        IN_PROGRESS: 0,
+        IN_REVIEW: 0,
+        RESOLVED: 0,
+        CLOSED: 0,
+        WAITING_CLIENT: 2,
+      });
+      expect(summary.totals).toMatchObject({ withSla: 2, breached: 1, breachedOpen: 1, onTime: 1 });
+    });
+
+    // Kind: preserve. Pasa igual en la base (sin closeReason en el resumen) que con T8.
+    it('[TKWAIT-R20] tickets cancelled with any other close reason are counted as today', () => {
+      const reasons = ['RESOLVED_BY_SUPPORT', 'RESOLVED_BY_CLIENT', 'DUPLICATE', 'SPAM', 'OTHER', null] as const;
+      const tickets = reasons.map((closeReason, i) =>
+        ticket({ ...SLA, status: 'CLOSED', closeReason, slaResolutionBreached: i % 2 === 0, task: assigned(BETO) }),
+      );
+
+      const summary = summarizeTickets(tickets, RANGE, 0, 0);
+
+      expect(summary.totals).toMatchObject({ created: 6, withSla: 6, breached: 3, breachedOpen: 0, onTime: 3 });
+      expect(summary.byStatus.CLOSED).toBe(6);
+      expect(summary.byDay[0]).toEqual({ day: '2026-11-14', created: 6, resolved: 0, breached: 3 });
+      expect(summary.byAssignee).toEqual([
+        { userId: 'u-beto', name: 'Beto', image: null, count: 6, firstResponseMedianMinutes: null, onTimePct: 50 },
+      ]);
+    });
   });
 });

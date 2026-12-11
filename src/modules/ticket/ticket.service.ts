@@ -277,6 +277,7 @@ const SUMMARY_TICKET_SELECT = {
   resolutionDeadline: true,
   slaResponseBreached: true,
   slaResolutionBreached: true,
+  closeReason: true,
   clientId: true,
   client: { select: { name: true } },
   task: { select: { assignments: { select: { user: { select: { id: true, name: true, image: true } } } } } },

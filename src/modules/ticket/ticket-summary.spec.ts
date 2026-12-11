@@ -122,4 +122,28 @@ describe('TicketService.getTicketsSummary — consultas del resumen de Soporte (
     expect(summary.byDay[14]).toEqual({ day: '2026-11-15', created: 1, resolved: 1, breached: 0 });
     expect(summary.byClient).toEqual([{ clientId: 'client-1', name: 'Acme', count: 1 }]);
   });
+
+  it('[TKWAIT-R11] reads closeReason, so a ticket closed for client inactivity is left out of the SLA counts and counted in closedByInactivity', async () => {
+    prisma.ticket.findMany.mockResolvedValue([
+      {
+        createdAt: new Date('2026-11-16T12:00:00.000Z'),
+        status: 'CLOSED',
+        closeReason: 'CLIENT_INACTIVITY',
+        firstResponseAt: null,
+        resolvedAt: null,
+        responseDeadline: new Date('2026-11-16T14:00:00.000Z'),
+        resolutionDeadline: null,
+        slaResponseBreached: true,
+        slaResolutionBreached: false,
+        clientId: 'client-1',
+        client: { name: 'Acme' },
+        task: null,
+      },
+    ] as never);
+
+    const summary = await service.getTicketsSummary(ORG, await parse({ createdFrom: '2026-11-01', createdTo: '2026-11-30' }));
+
+    expect(prisma.ticket.findMany.mock.calls[0][0]!.select).toMatchObject({ closeReason: true });
+    expect(summary.totals).toMatchObject({ created: 1, withSla: 0, breached: 0, onTime: 0, closedByInactivity: 1 });
+  });
 });
