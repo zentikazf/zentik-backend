@@ -6,6 +6,8 @@ import {
   TaskStatus,
   TicketCloseReason,
   TicketCriticality,
+  TicketCategory,
+  TicketEventSource,
   SlaSource,
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
@@ -1473,11 +1475,7 @@ export class TicketService {
 
     const previousStatus = ticket.status;
 
-    // #50 (D8/R4.3): igual que en updateTicket — la bandera vive FUERA de la tx y
-    // el aviso al dispatcher se dispara post-commit.
-    let outboxEnqueued = false;
-
-    await this.prisma.$transaction(async (tx) => {
+    const afterCommit = await this.prisma.$transaction(async (tx) => {
       // esperando-cliente: cancelar también cierra la espera (TKWAIT-R5).
       const waitExit = previousStatus === 'WAITING_CLIENT' ? await leaveWaiting(tx, ticket, new Date()) : {};
       await tx.ticket.update({
@@ -1494,80 +1492,128 @@ export class TicketService {
         },
       });
 
-      // Evento con fromValue real (R1b.2): la reapertura manual CLOSED → OPEN
-      // y la auditoría lo leen. metadata.note es interna (timeline staff-only).
-      await this.events.writeEventTx(tx, {
-        ticketId,
-        type: 'CLOSED',
-        fromValue: previousStatus,
-        toValue: 'CLOSED',
+      return this.closeCoreTx(tx, ticket, {
+        previousStatus,
+        reason: dto.reason,
+        note: dto.note,
         source: 'TICKET',
         userId,
-        metadata: { reason: dto.reason, note: dto.note },
       });
-
-      // Outbox sync Onnix (paridad con updateTicket): el estado que ve el
-      // cliente cambió → replicar a Onnix (slug 'cerrado' via STATUS_SLUG).
-      // Mismo gate por categoría que el resto del módulo.
-      if (ticket.category === 'SUPPORT_REQUEST') {
-        const wrote = await this.outbox.enqueueTx(tx, {
-          eventType: 'STATUS_CHANGED',
-          aggregateId: ticketId,
-          organizationId: ticket.organizationId,
-          payload: { ticketId },
-        });
-        if (wrote) outboxEnqueued = true;
-      }
-
-      // R1b.4: cancelar el ticket lleva la task SIEMPRE a CANCELLED (el enum
-      // TaskStatus lo tiene; verificado en schema.prisma:49). La rama vieja
-      // "resuelto y cerrado → task DONE" es inalcanzable: desde RESOLVED no
-      // se cancela (guard de arriba). Mismo mecanismo legacy: update directo
-      // del status sin mover la boardColumn.
-      if (ticket.task && ticket.task.status !== 'CANCELLED') {
-        await tx.task.update({
-          where: { id: ticket.task.id },
-          data: { status: 'CANCELLED' },
-        });
-        this.pendingEvents.push(() => {
-          this.eventEmitter.emit('task.updated', {
-            taskId: ticket.task!.id,
-            status: 'CANCELLED',
-            projectId: ticket.task!.projectId,
-            reason: 'ticket_cancelled',
-            organizationId: ticket.organizationId,
-          });
-        });
-      }
     });
 
-    this.flushPendingEvents();
-
-    // #50 (D8/R4.1): drain-on-enqueue post-commit. Ver comentario en updateTicket.
-    if (outboxEnqueued) {
-      this.outbox.notifyEnqueued();
-    }
-
-    this.eventEmitter.emit('ticket.closed', {
-      ...domainEvent('ticket.closed', 'ticket', ticketId, ticket.organizationId, userId),
-      ticketId,
-      reason: dto.reason,
-      previousStatus,
-      organizationId: ticket.organizationId,
-    });
-
-    this.eventEmitter.emit('ticket.updated', {
-      ...domainEvent('ticket.updated', 'ticket', ticketId, ticket.organizationId, userId),
-      ticketId,
-      previousStatus,
-      status: 'CLOSED',
-      organizationId: ticket.organizationId,
-      metadata: { fromTicketUpdate: true, closed: true },
-    });
+    afterCommit();
 
     this.logger.log(`Ticket ${ticketId} cerrado por ${userId} — motivo=${dto.reason}`);
 
     return this.getTicketDetail(ticketId);
+  }
+
+  /**
+   * Núcleo del cierre (CLOSED) que comparten la cancelación del staff (closeTicket) y el
+   * cierre por inactividad del job de espera (TKWAIT-R8/R18). Corre DENTRO de la tx de
+   * quien llama, DESPUÉS de que éste escribió el ticket (closeTicket con un update, el job
+   * con su reclamo condicionado): evento CLOSED, fila STATUS_CHANGED de Onnix y la tarea a
+   * CANCELLED. Devuelve el post-commit (task.updated, drenado del outbox, ticket.closed y
+   * ticket.updated), que quien llama corre después del commit. `extraMetadata` se suma a
+   * la metadata de ticket.updated (el job pasa `notifiedUserIds`).
+   */
+  async closeCoreTx(
+    tx: Prisma.TransactionClient,
+    ticket: {
+      id: string;
+      organizationId: string;
+      category: TicketCategory;
+      task: { id: string; status: TaskStatus; projectId: string } | null;
+    },
+    close: {
+      previousStatus: TicketStatus;
+      reason: string;
+      note?: string;
+      source: TicketEventSource;
+      userId: string | null;
+      /** Un cierre automático registra STATUS_CHANGE, como el cierre por cliente deshabilitado (TKWAIT-R18). */
+      eventType?: 'CLOSED' | 'STATUS_CHANGE';
+    },
+  ): Promise<(extraMetadata?: Record<string, unknown>) => void> {
+    const { id: ticketId, organizationId } = ticket;
+    const actorId = close.userId ?? undefined;
+
+    // #50 (D8/R4.3): igual que en updateTicket — la bandera vive FUERA de la tx y
+    // el aviso al dispatcher se dispara post-commit.
+    let outboxEnqueued = false;
+
+    // Evento con fromValue real (R1b.2): la reapertura manual CLOSED → OPEN
+    // y la auditoría lo leen. metadata.note es interna (timeline staff-only).
+    await this.events.writeEventTx(tx, {
+      ticketId,
+      type: close.eventType ?? 'CLOSED',
+      fromValue: close.previousStatus,
+      toValue: 'CLOSED',
+      source: close.source,
+      userId: close.userId,
+      metadata: close.note === undefined ? { reason: close.reason } : { reason: close.reason, note: close.note },
+    });
+
+    // Outbox sync Onnix (paridad con updateTicket): el estado que ve el
+    // cliente cambió → replicar a Onnix (slug 'cerrado' via STATUS_SLUG).
+    // Mismo gate por categoría que el resto del módulo.
+    if (ticket.category === 'SUPPORT_REQUEST') {
+      const wrote = await this.outbox.enqueueTx(tx, {
+        eventType: 'STATUS_CHANGED',
+        aggregateId: ticketId,
+        organizationId,
+        payload: { ticketId },
+      });
+      if (wrote) outboxEnqueued = true;
+    }
+
+    // R1b.4: cancelar el ticket lleva la task SIEMPRE a CANCELLED (el enum
+    // TaskStatus lo tiene; verificado en schema.prisma:49). La rama vieja
+    // "resuelto y cerrado → task DONE" es inalcanzable: desde RESOLVED no
+    // se cancela (guard de closeTicket). Mismo mecanismo legacy: update directo
+    // del status sin mover la boardColumn.
+    const task = ticket.task;
+    if (task && task.status !== 'CANCELLED') {
+      await tx.task.update({
+        where: { id: task.id },
+        data: { status: 'CANCELLED' },
+      });
+      this.pendingEvents.push(() => {
+        this.eventEmitter.emit('task.updated', {
+          taskId: task.id,
+          status: 'CANCELLED',
+          projectId: task.projectId,
+          reason: 'ticket_cancelled',
+          organizationId,
+        });
+      });
+    }
+
+    return (extraMetadata = {}) => {
+      this.flushPendingEvents();
+
+      // #50 (D8/R4.1): drain-on-enqueue post-commit. Ver comentario en updateTicket.
+      if (outboxEnqueued) {
+        this.outbox.notifyEnqueued();
+      }
+
+      this.eventEmitter.emit('ticket.closed', {
+        ...domainEvent('ticket.closed', 'ticket', ticketId, organizationId, actorId),
+        ticketId,
+        reason: close.reason,
+        previousStatus: close.previousStatus,
+        organizationId,
+      });
+
+      this.eventEmitter.emit('ticket.updated', {
+        ...domainEvent('ticket.updated', 'ticket', ticketId, organizationId, actorId),
+        ticketId,
+        previousStatus: close.previousStatus,
+        status: 'CLOSED',
+        organizationId,
+        metadata: { fromTicketUpdate: true, closed: true, ...extraMetadata },
+      });
+    };
   }
 
   // ────────────────────────────────────────────────────────────

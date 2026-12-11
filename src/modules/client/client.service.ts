@@ -14,6 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { EmailInvitationService } from '../../infrastructure/email/email-invitation.service';
 import { OnboardingService } from '../auth/onboarding/onboarding.service';
 import { ClientBillingService } from '../client-billing/client-billing.service';
+import { enterWaiting, leaveWaiting } from '../ticket/ticket-waiting';
 
 // Buckets de movimiento del ledger de horas (String libre en el schema).
 // Filtro opcional de `getHoursSummary`: ausente ⇒ todos los tipos (incl. INTERNAL);
@@ -463,12 +464,15 @@ export class ClientService {
     clientId: string,
     userId: string,
   ): Promise<Array<{ id: string; status: TicketStatus }>> {
+    // esperando-cliente: WAITING_CLIENT también se cierra, así un cliente deshabilitado no
+    // recibe recordatorios ni el cierre por inactividad. Sale de la espera por leaveWaiting.
     const openTickets = await tx.ticket.findMany({
-      where: { clientId, status: { in: ['OPEN', 'IN_PROGRESS', 'IN_REVIEW'] } },
-      select: { id: true, status: true },
+      where: { clientId, status: { in: ['OPEN', 'IN_PROGRESS', 'IN_REVIEW', 'WAITING_CLIENT'] } },
+      select: { id: true, status: true, organizationId: true, waitingSince: true, resolutionDeadline: true },
     });
     const now = new Date();
     for (const t of openTickets) {
+      const waitExit = t.status === 'WAITING_CLIENT' ? await leaveWaiting(tx, t, now) : {};
       await tx.ticket.update({
         where: { id: t.id },
         data: {
@@ -477,6 +481,7 @@ export class ClientService {
           closeNote: 'Cliente deshabilitado',
           closedByUserId: userId,
           // adminNotes NO se toca — antes se pisaba y destruía notas internas.
+          ...waitExit,
         },
       });
       // Molde de TicketEventsService.writeEventTx (ticket-events.service.ts:48):
@@ -518,10 +523,13 @@ export class ClientService {
     clientId: string,
     userId: string,
   ): Promise<Array<{ id: string }>> {
+    // esperando-cliente (TKWAIT-R16): un cierre por inactividad tiene closeReason
+    // CLIENT_INACTIVITY, así que este `where` lo deja CLOSED.
     const closedTickets = await tx.ticket.findMany({
       where: { clientId, status: 'CLOSED', closeReason: null },
-      select: { id: true },
+      select: { id: true, status: true, firstResponseAt: true },
     });
+    const now = new Date();
     for (const t of closedTickets) {
       // El `fromValue` (estado natural) viene del evento de cierre por
       // deshabilitación — el único STATUS_CHANGE→CLOSED que escribimos.
@@ -539,6 +547,9 @@ export class ClientService {
           closeReason: null,
           closeNote: null,
           closedByUserId: null,
+          // Un ticket que esperaba al cliente vuelve a esperar con una espera nueva: la
+          // cuenta de días y recordatorios arranca de la reactivación (TKWAIT-R13).
+          ...(restoreTo === 'WAITING_CLIENT' && enterWaiting(t, now)),
         },
       });
       await tx.ticketEvent.create({
