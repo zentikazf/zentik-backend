@@ -81,7 +81,9 @@ export function runTests(config, root) {
         continue;
       }
       for (const c of parseJUnit(fs.readFileSync(file, 'utf8'))) {
-        const rel = c.file ? path.relative(root, c.file).split(path.sep).join('/') : c.classname;
+        // jest-junit writes `file` relative to the run root: resolve it there, not against this process's cwd
+        // (the base run happens in a temporary worktree while this process stays in the repo).
+        const rel = c.file ? path.relative(root, path.resolve(root, c.file)).split(path.sep).join('/') : c.classname;
         cases.push({ ...c, key: `${rel}::${c.name}`, rel });
       }
       if (t.junit) fs.rmSync(file, { force: true });
@@ -238,7 +240,9 @@ export const rowsPass = (m) => m.rows.every((r) => r.status === 'Met' || r.statu
 // Rows back from a verify.md table: [{ id, status }].
 export function parseVerifyRows(text) {
   const rows = [];
-  for (const line of String(text).split(/\r?\n/)) {
+  // Only the matrix: the verifier report under ## Verdict has its own rows table.
+  const matrix = String(text).split(/^## Verdict[ \t]*\r?$/m)[0];
+  for (const line of matrix.split(/\r?\n/)) {
     const cells = line.split('|').map((c) => c.trim());
     if (cells.length < 4 || !/^[A-Z][A-Z0-9]*-R\d+$/.test(cells[1])) continue;
     rows.push({ id: cells[1], status: cells[cells.length - 2] });
