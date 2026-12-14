@@ -1,4 +1,8 @@
-import { calculateBusinessDeadline } from './sla.util';
+import {
+  businessDayStart,
+  businessMinutesBetween,
+  calculateBusinessDeadline,
+} from './sla.util';
 
 /**
  * Tests de paridad por zona para el fix de timezone de `calculateBusinessDeadline`
@@ -196,5 +200,130 @@ describe('calculateBusinessDeadline — horario hábil degenerado (guard anti-bu
       timezone: 'America/Asuncion',
     });
     expect(out.getTime()).toBe(start.getTime());
+  }, 5000);
+});
+
+/**
+ * Helpers de "Esperando al cliente" (TKWAIT). Fechas de junio 2026 en Asunción
+ * (UTC-3 todo el año): lun 15, mar 16, mié 17, jue 18, vie 19, lun 22.
+ * 08:30 Asunción = 11:30Z; 17:30 Asunción = 20:30Z.
+ */
+describe('businessMinutesBetween — minutos hábiles de una espera', () => {
+  const originalTz = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = 'UTC';
+  });
+  afterAll(() => {
+    process.env.TZ = originalTz;
+  });
+
+  it('[TKWAIT-R5] dentro de la misma jornada: lun 10:00 → lun 12:00 = 120', () => {
+    const out = businessMinutesBetween(
+      new Date('2026-06-15T13:00:00Z'),
+      new Date('2026-06-15T15:00:00Z'),
+      CONFIG,
+    );
+    expect(out).toBe(120);
+  });
+
+  it('[TKWAIT-R5] cruza noche y fin de semana: vie 16:30 → lun 09:30 = 120', () => {
+    const out = businessMinutesBetween(
+      new Date('2026-06-19T19:30:00Z'),
+      new Date('2026-06-22T12:30:00Z'),
+      CONFIG,
+    );
+    expect(out).toBe(120);
+  });
+
+  it('[TKWAIT-R5] saltea el feriado: mar 16:00 → jue 09:00 con miércoles feriado = 120', () => {
+    const holidays = [new Date('2026-06-17T00:00:00Z')];
+    const out = businessMinutesBetween(
+      new Date('2026-06-16T19:00:00Z'),
+      new Date('2026-06-18T12:00:00Z'),
+      CONFIG,
+      holidays,
+    );
+    expect(out).toBe(120);
+  });
+
+  it('[TKWAIT-R5] fuera de horario o rango vacío = 0', () => {
+    // sáb 10:00 → dom 15:00
+    expect(
+      businessMinutesBetween(new Date('2026-06-20T13:00:00Z'), new Date('2026-06-21T18:00:00Z'), CONFIG),
+    ).toBe(0);
+    // fin antes del inicio
+    expect(
+      businessMinutesBetween(new Date('2026-06-15T15:00:00Z'), new Date('2026-06-15T13:00:00Z'), CONFIG),
+    ).toBe(0);
+  });
+
+  it('[TKWAIT-R5] cuenta minutos enteros: 59 segundos no suman un minuto', () => {
+    const out = businessMinutesBetween(
+      new Date('2026-06-15T13:00:00Z'),
+      new Date('2026-06-15T13:00:59Z'),
+      CONFIG,
+    );
+    expect(out).toBe(0);
+  });
+
+  it('[TKWAIT-R5] es la inversa de calculateBusinessDeadline', () => {
+    const holidays = [new Date('2026-06-17T00:00:00Z')];
+    const starts = [
+      '2026-06-15T13:00:00Z', // lun 10:00, en horario
+      '2026-06-15T10:00:00Z', // lun 07:00, antes de abrir
+      '2026-06-15T21:00:00Z', // lun 18:00, después de cerrar
+      '2026-06-16T19:00:00Z', // mar 16:00, víspera de feriado
+      '2026-06-20T13:00:00Z', // sáb 10:00
+    ];
+    for (const iso of starts) {
+      const start = new Date(iso);
+      for (const minutes of [1, 59, 540, 541, 2000]) {
+        const end = calculateBusinessDeadline(start, minutes, CONFIG, holidays);
+        expect({ iso, minutes, out: businessMinutesBetween(start, end, CONFIG, holidays) }).toEqual({
+          iso,
+          minutes,
+          out: minutes,
+        });
+      }
+    }
+  });
+});
+
+describe('businessDayStart — inicio del día hábil N de la espera', () => {
+  const originalTz = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = 'UTC';
+  });
+  afterAll(() => {
+    process.env.TZ = originalTz;
+  });
+
+  const MONDAY_10 = new Date('2026-06-15T13:00:00Z'); // lun 10:00 Asunción
+
+  it('[TKWAIT-R7] entró lunes 10:00 → día 2 miércoles 08:30 y día 4 viernes 08:30', () => {
+    expect(businessDayStart(MONDAY_10, 2, CONFIG).toISOString()).toBe('2026-06-17T11:30:00.000Z');
+    expect(businessDayStart(MONDAY_10, 4, CONFIG).toISOString()).toBe('2026-06-19T11:30:00.000Z');
+  });
+
+  it('[TKWAIT-R8] entró lunes 10:00 → día 5 es el lunes siguiente 08:30', () => {
+    expect(businessDayStart(MONDAY_10, 5, CONFIG).toISOString()).toBe('2026-06-22T11:30:00.000Z');
+  });
+
+  it('[TKWAIT-R7] el día 0 es el día calendario de Asunción, no el de UTC', () => {
+    // lun 23:00 Asunción = mar 02:00Z: el día 0 sigue siendo el lunes.
+    const late = new Date('2026-06-16T02:00:00Z');
+    expect(businessDayStart(late, 2, CONFIG).toISOString()).toBe('2026-06-17T11:30:00.000Z');
+  });
+
+  it('[TKWAIT-R7] saltea feriados y fines de semana', () => {
+    const holidays = [new Date('2026-06-17T00:00:00Z')]; // mié 17
+    expect(businessDayStart(MONDAY_10, 2, CONFIG, holidays).toISOString()).toBe('2026-06-18T11:30:00.000Z');
+    const saturday = new Date('2026-06-20T13:00:00Z');
+    expect(businessDayStart(saturday, 1, CONFIG).toISOString()).toBe('2026-06-22T11:30:00.000Z');
+  });
+
+  it('[TKWAIT-R7] sin días hábiles configurados no cuelga: devuelve el instante de entrada', () => {
+    const out = businessDayStart(MONDAY_10, 2, { ...CONFIG, days: [] });
+    expect(out.getTime()).toBe(MONDAY_10.getTime());
   }, 5000);
 });

@@ -198,6 +198,79 @@ export function calculateBusinessDeadline(
   return new Date(cursor.getTime() - outOffset * 60000);
 }
 
+// Mismo convert-in/convert-out de calculateBusinessDeadline: el Date devuelto,
+// leído con getHours()/getDate() en un proceso UTC, da el wall-clock de la zona.
+function toWallClock(instant: Date, tz: string): Date {
+  return new Date(instant.getTime() + tzOffsetMinutes(instant, tz) * 60000);
+}
+
+function fromWallClock(wallClock: Date, tz: string): Date {
+  return new Date(wallClock.getTime() - tzOffsetMinutes(wallClock, tz) * 60000);
+}
+
+/**
+ * Minutos hábiles enteros entre `start` y `end` (TKWAIT-R5: cuánto duró una
+ * espera del cliente). Es la inversa de calculateBusinessDeadline:
+ * businessMinutesBetween(s, calculateBusinessDeadline(s, m)) === m.
+ */
+export function businessMinutesBetween(
+  start: Date,
+  end: Date,
+  config?: Partial<BusinessHours>,
+  holidays?: Date[],
+): number {
+  const bh: BusinessHours = { ...DEFAULT_BUSINESS_HOURS, ...config };
+  if (end.getTime() <= start.getTime() || getBusinessMinutesInDay(bh) <= 0) return 0;
+
+  const tz = bh.timezone || DEFAULT_TIMEZONE;
+  const open = parseTime(bh.start);
+  const close = parseTime(bh.end);
+  const stop = toWallClock(end, tz);
+  const cursor = toWallClock(start, tz);
+
+  let totalMs = 0;
+  while (cursor < stop) {
+    if (isBusinessDay(cursor, bh, holidays)) {
+      const dayOpen = new Date(cursor).setHours(open.hours, open.minutes, 0, 0);
+      const dayClose = new Date(cursor).setHours(close.hours, close.minutes, 0, 0);
+      const from = Math.max(cursor.getTime(), dayOpen);
+      const to = Math.min(stop.getTime(), dayClose);
+      if (to > from) totalMs += to - from;
+    }
+    cursor.setDate(cursor.getDate() + 1);
+    cursor.setHours(0, 0, 0, 0);
+  }
+  return Math.floor(totalMs / 60000);
+}
+
+/**
+ * Inicio (hora de apertura) del día hábil N contado desde `from` (TKWAIT-R7/R8).
+ * El día 0 es el día calendario de la zona en que arrancó la espera; el día N es
+ * el N-ésimo día hábil posterior. Ej.: entró lunes 10:00 → día 2 miércoles 08:30.
+ */
+export function businessDayStart(
+  from: Date,
+  n: number,
+  config?: Partial<BusinessHours>,
+  holidays?: Date[],
+): Date {
+  const bh: BusinessHours = { ...DEFAULT_BUSINESS_HOURS, ...config };
+  // Sin días hábiles el bucle no terminaría nunca (mismo riesgo que el guard
+  // de calculateBusinessDeadline): se devuelve el instante de entrada.
+  if (!bh.days.length) return new Date(from);
+
+  const tz = bh.timezone || DEFAULT_TIMEZONE;
+  const open = parseTime(bh.start);
+  const cursor = toWallClock(from, tz);
+  let found = 0;
+  while (found < n) {
+    cursor.setDate(cursor.getDate() + 1);
+    if (isBusinessDay(cursor, bh, holidays)) found++;
+  }
+  cursor.setHours(open.hours, open.minutes, 0, 0);
+  return fromWallClock(cursor, tz);
+}
+
 export function getSlaProgress(createdAt: Date, deadline: Date): number {
   const now = new Date();
   const total = deadline.getTime() - createdAt.getTime();

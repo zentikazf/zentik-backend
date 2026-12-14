@@ -6,6 +6,7 @@ import { PrismaService } from '../../../database/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { EmailInvitationService } from '../../../infrastructure/email/email-invitation.service';
 import { OnboardingService } from '../../auth/onboarding/onboarding.service';
+import { OutboxService } from '../../sync/outbox.service';
 import { mockClientBilling } from './client-billing-rollup.mock';
 
 /**
@@ -209,5 +210,238 @@ describe('ClientService.changeStatus — cierre honesto + restauración (#43)', 
       expect(lastTx.ticket.update).not.toHaveBeenCalled();
       expect(lastTx.ticketEvent.create).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * esperando-cliente (T7): disabling and enabling a client with tickets waiting on it.
+ *
+ * - Disabling also closes WAITING_CLIENT tickets (assumption, the owner can veto it): a
+ *   disabled client gets no reminders. The ticket leaves the wait through leaveWaiting.
+ * - Enabling restores the tickets that disabling closed (closeReason null), a waiting one back
+ *   to WAITING_CLIENT with a fresh wait, and keeps the ones closed for inactivity in CLOSED
+ *   (TKWAIT-R16).
+ *
+ * Dates are June 2026 in Asunción (UTC-3), default calendar.
+ */
+describe('ClientService.changeStatus — tickets waiting on the client (TKWAIT)', () => {
+  let service: ClientService;
+  let prisma: DeepMockProxy<PrismaService>;
+  let txs: Array<DeepMockProxy<Prisma.TransactionClient>>;
+  let ticketRows: Array<Record<string, unknown>>;
+  let fromValueByTicket: Record<string, string>;
+  let outbox: DeepMockProxy<OutboxService>;
+  /** What happened, in order: each commit and each Onnix notify. */
+  let order: string[];
+
+  const ORG = 'org-1';
+  const CLIENT = 'client-1';
+  const ACTOR = 'user-admin-1';
+  const NOW = new Date('2026-06-17T13:00:00Z'); // Wednesday 10:00
+  const WAIT_START = new Date('2026-06-15T13:00:00Z'); // Monday 10:00
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(NOW);
+    prisma = mockDeep<PrismaService>();
+    outbox = mockDeep<OutboxService>();
+    order = [];
+    outbox.enqueueTx.mockResolvedValue(true);
+    outbox.notifyEnqueued.mockImplementation(() => {
+      order.push('notify');
+    });
+    service = new ClientService(
+      prisma,
+      mockDeep<AuditService>(),
+      mockDeep<EmailInvitationService>(),
+      mockDeep<OnboardingService>(),
+      mockClientBilling(),
+      mockDeep<EventEmitter2>(),
+      outbox,
+    );
+    prisma.client.findFirst.mockResolvedValue({
+      id: CLIENT,
+      name: 'Cliente Demo',
+      userId: null,
+      status: 'ACTIVE',
+    } as never);
+    txs = [];
+    ticketRows = [];
+    fromValueByTicket = {};
+
+    // The tx behaves like the database: findMany filters `ticketRows` by clientId, status and
+    // closeReason, as the real `where` would.
+    prisma.$transaction.mockImplementation(async (cb: unknown) => {
+      const tx = mockDeep<Prisma.TransactionClient>();
+      tx.user.findMany.mockResolvedValue([] as never);
+      tx.businessHoursConfig.findUnique.mockResolvedValue(null as never);
+      tx.holiday.findMany.mockResolvedValue([] as never);
+      tx.ticket.findMany.mockImplementation(((args: { where: Record<string, any> }) => {
+        const { clientId, status, closeReason } = args.where;
+        return Promise.resolve(
+          ticketRows.filter(
+            (r) =>
+              r.clientId === clientId &&
+              (typeof status === 'string' ? r.status === status : status.in.includes(r.status)) &&
+              (!('closeReason' in args.where) || r.closeReason === closeReason),
+          ),
+        );
+      }) as never);
+      tx.ticketEvent.findFirst.mockImplementation(((args: { where: { ticketId: string } }) =>
+        Promise.resolve(
+          fromValueByTicket[args.where.ticketId] ? { fromValue: fromValueByTicket[args.where.ticketId] } : null,
+        )) as never);
+      txs.push(tx);
+      const out = await (cb as (t: Prisma.TransactionClient) => Promise<unknown>)(tx);
+      order.push('commit');
+      return out;
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /** The `ticket.findMany` select of the first transaction. */
+  function ticketSelect() {
+    return (txs[0].ticket.findMany.mock.calls[0][0] as { select: Record<string, unknown> }).select;
+  }
+
+  /** Every ticket write of the call, as `{ where, data }`. */
+  function ticketWrites() {
+    return txs.flatMap((tx) => tx.ticket.update.mock.calls.map((c) => c[0]));
+  }
+
+  it('[TKWAIT-R16] re-enabling a client keeps its tickets closed for client inactivity in CLOSED', async () => {
+    ticketRows = [
+      { id: 't-inactive', clientId: CLIENT, status: 'CLOSED', closeReason: 'CLIENT_INACTIVITY', firstResponseAt: null },
+      { id: 't-disabled', clientId: CLIENT, status: 'CLOSED', closeReason: null, firstResponseAt: null },
+    ];
+    fromValueByTicket = { 't-disabled': 'IN_PROGRESS', 't-inactive': 'WAITING_CLIENT' };
+
+    await service.changeStatus(ORG, CLIENT, 'ACTIVE', ACTOR);
+
+    expect(ticketWrites().map((w) => w.where)).toEqual([{ id: 't-disabled' }]);
+    const restoredEvents = txs.flatMap((tx) => tx.ticketEvent.create.mock.calls.map((c) => c[0].data.ticketId));
+    expect(restoredEvents).toEqual(['t-disabled']);
+  });
+
+  it('[TKWAIT-R16] disabling a client also closes its waiting tickets and ends the wait (assumption: no reminders to a disabled client)', async () => {
+    ticketRows = [
+      {
+        id: 't-waiting',
+        clientId: CLIENT,
+        organizationId: ORG,
+        status: 'WAITING_CLIENT',
+        waitingSince: WAIT_START,
+        resolutionDeadline: new Date('2026-06-18T20:00:00Z'), // Thursday 17:00
+      },
+    ];
+
+    await service.changeStatus(ORG, CLIENT, 'DISABLED', ACTOR);
+
+    // 1080 business minutes waited (Mon 10:00 → Wed 10:00): the deadline moves to Monday 22 17:00.
+    expect(ticketWrites()).toEqual([
+      {
+        where: { id: 't-waiting' },
+        data: {
+          status: 'CLOSED',
+          closedAt: NOW,
+          closeNote: 'Cliente deshabilitado',
+          closedByUserId: ACTOR,
+          waitingSince: null,
+          resolutionDeadline: new Date('2026-06-22T20:00:00Z'),
+        },
+      },
+    ]);
+    expect(txs[0].ticketEvent.create.mock.calls[0][0].data).toMatchObject({
+      ticketId: 't-waiting',
+      type: 'STATUS_CHANGE',
+      fromValue: 'WAITING_CLIENT',
+      toValue: 'CLOSED',
+      metadata: { reason: 'CLIENT_DISABLED' },
+    });
+  });
+
+  it('[TKWAIT-R16] re-enabling restores a ticket closed while waiting to WAITING_CLIENT with a fresh wait', async () => {
+    ticketRows = [{ id: 't1', clientId: CLIENT, status: 'CLOSED', closeReason: null, firstResponseAt: WAIT_START }];
+    fromValueByTicket = { t1: 'WAITING_CLIENT' };
+
+    await service.changeStatus(ORG, CLIENT, 'ACTIVE', ACTOR);
+
+    expect(ticketWrites()).toEqual([
+      {
+        where: { id: 't1' },
+        data: {
+          status: 'WAITING_CLIENT',
+          closedAt: null,
+          closeReason: null,
+          closeNote: null,
+          closedByUserId: null,
+          waitingSince: NOW,
+          waitingRemindersSent: 0,
+        },
+      },
+    ]);
+  });
+
+  it('[TKWAIT-R17] disabling a client queues STATUS_CHANGED for Onnix for each support ticket that leaves WAITING_CLIENT', async () => {
+    const waiting = { clientId: CLIENT, organizationId: ORG, status: 'WAITING_CLIENT', waitingSince: WAIT_START, resolutionDeadline: null };
+    ticketRows = [
+      { id: 't-support', category: 'SUPPORT_REQUEST', ...waiting },
+      { id: 't-dev', category: 'NEW_DEVELOPMENT', ...waiting },
+      { id: 't-open', category: 'SUPPORT_REQUEST', clientId: CLIENT, organizationId: ORG, status: 'OPEN', waitingSince: null, resolutionDeadline: null },
+    ];
+
+    await service.changeStatus(ORG, CLIENT, 'DISABLED', ACTOR);
+
+    expect(ticketSelect()).toMatchObject({ category: true, organizationId: true });
+    expect(outbox.enqueueTx.mock.calls).toEqual([
+      [txs[0], { eventType: 'STATUS_CHANGED', aggregateId: 't-support', organizationId: ORG, payload: { ticketId: 't-support' } }],
+    ]);
+    expect(order).toEqual(['commit', 'notify']);
+  });
+
+  it('[TKWAIT-R17] re-enabling a client queues STATUS_CHANGED for Onnix for each support ticket restored to WAITING_CLIENT', async () => {
+    const closed = { clientId: CLIENT, organizationId: ORG, status: 'CLOSED', closeReason: null, firstResponseAt: WAIT_START };
+    ticketRows = [
+      { id: 't-support', category: 'SUPPORT_REQUEST', ...closed },
+      { id: 't-dev', category: 'NEW_DEVELOPMENT', ...closed },
+      { id: 't-progress', category: 'SUPPORT_REQUEST', ...closed },
+    ];
+    fromValueByTicket = { 't-support': 'WAITING_CLIENT', 't-dev': 'WAITING_CLIENT', 't-progress': 'IN_PROGRESS' };
+
+    await service.changeStatus(ORG, CLIENT, 'ACTIVE', ACTOR);
+
+    expect(ticketSelect()).toMatchObject({ category: true, organizationId: true });
+    expect(outbox.enqueueTx.mock.calls).toEqual([
+      [txs[0], { eventType: 'STATUS_CHANGED', aggregateId: 't-support', organizationId: ORG, payload: { ticketId: 't-support' } }],
+    ]);
+    expect(order).toEqual(['commit', 'notify']);
+  });
+
+  it('[TKWAIT-R16] preserve: disabling and re-enabling a client handles an OPEN ticket exactly as before', async () => {
+    ticketRows = [{ id: 't-open', clientId: CLIENT, organizationId: ORG, status: 'OPEN', waitingSince: null, resolutionDeadline: null }];
+    await service.changeStatus(ORG, CLIENT, 'DISABLED', ACTOR);
+
+    expect(ticketWrites()).toEqual([
+      {
+        where: { id: 't-open' },
+        data: { status: 'CLOSED', closedAt: NOW, closeNote: 'Cliente deshabilitado', closedByUserId: ACTOR },
+      },
+    ]);
+
+    txs = [];
+    ticketRows = [{ id: 't-open', clientId: CLIENT, status: 'CLOSED', closeReason: null, firstResponseAt: null }];
+    fromValueByTicket = { 't-open': 'OPEN' };
+    await service.changeStatus(ORG, CLIENT, 'ACTIVE', ACTOR);
+
+    expect(ticketWrites()).toEqual([
+      {
+        where: { id: 't-open' },
+        data: { status: 'OPEN', closedAt: null, closeReason: null, closeNote: null, closedByUserId: null },
+      },
+    ]);
+    expect(outbox.enqueueTx).not.toHaveBeenCalled();
+    expect(outbox.notifyEnqueued).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,263 @@
+{
+  "feature": "esperando-cliente",
+  "status": "closed",
+  "mode": "solo",
+  "branch": "feat/esperando-cliente",
+  "base_sha": "fe571ac1c3c544f318df4d7c31708a5b18989b8c",
+  "engram_project": "zentik-backend",
+  "enforcement": "ci",
+  "checker_version": "0.1.0",
+  "created_at": "2026-12-11T12:31:07.964Z",
+  "approvals": [
+    {
+      "at": "2026-12-11T13:00:54.127Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "9a5e9d242a6b7514b748e66ef267156e1ee1355d",
+      "base_sha": "fe571ac1c3c544f318df4d7c31708a5b18989b8c",
+      "scope": "full",
+      "files": {
+        "docs/specs/esperando-cliente/requirements.md": {
+          "blob_sha256": "acba9cdbb0d7293901ee3865fc64c6bbf8cfefca9c89f269b9439f755db1137c",
+          "normative_sha256": "e97c1b77e4dfd177ab3e382d63127b7dff7b1f3cee3adc96a2bdb45833d344d8"
+        },
+        "docs/specs/esperando-cliente/design.md": {
+          "blob_sha256": "22a8bf1511cc444719d289c6d4eca0bcd30fc50aeeda0b985fcb6eff9bfd2f7f",
+          "normative_sha256": "ab0b42e665cbc6b9c90c2981bce1fe3f99499f0defa204a299b161e11f52c2d1"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    },
+    {
+      "at": "2026-12-11T17:11:16.344Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "beadc35fe2b64c6af6d7329f5ad5394435ce070a",
+      "base_sha": "fe571ac1c3c544f318df4d7c31708a5b18989b8c",
+      "scope": "delta",
+      "files": {
+        "docs/specs/esperando-cliente/requirements.md": {
+          "blob_sha256": "983cb266aba900ab6060ed567b6a3a71a59bffcb322c1594a087ee04eaa9f0f7",
+          "normative_sha256": "c4d2ebbbccd56eac010828e5815a7781ec1fe59ec297a4329ce74690b6bc2deb"
+        },
+        "docs/specs/esperando-cliente/design.md": {
+          "blob_sha256": "3f94a611ee6c62b78e5df504f04a6a5a39facc07519d77515c1b1c82f6cf3b92",
+          "normative_sha256": "9d3eb4cf58bbb50582dd2451c664e07e7a4718b2f6e776c508f0faafa378b26a"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    },
+    {
+      "at": "2026-12-11T18:17:17.026Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "c0cdea36012ffa936e2fe81167033fe3c724471b",
+      "base_sha": "fe571ac1c3c544f318df4d7c31708a5b18989b8c",
+      "scope": "delta",
+      "files": {
+        "docs/specs/esperando-cliente/requirements.md": {
+          "blob_sha256": "e71b7f82509960b41bbc9ab87c0eda449f65ce3feaaed5046dced509f73ba6be",
+          "normative_sha256": "5813b0b22f9c492b356c6d054fb99a8aa66fd1ae66154444fc4bc4c6ee1925f2"
+        },
+        "docs/specs/esperando-cliente/design.md": {
+          "blob_sha256": "3f94a611ee6c62b78e5df504f04a6a5a39facc07519d77515c1b1c82f6cf3b92",
+          "normative_sha256": "9d3eb4cf58bbb50582dd2451c664e07e7a4718b2f6e776c508f0faafa378b26a"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    }
+  ],
+  "waivers": [
+    {
+      "row": "TKWAIT-R1",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:18:18.361Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R3",
+      "reason": "xD",
+      "at": "2026-12-11T18:22:39.086Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R5",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:22:53.671Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R6",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:23:03.596Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R7",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:34:18.521Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R8",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:34:58.064Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R9",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:35:18.587Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R11",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:35:37.425Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R12",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:38:51.829Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R13",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:39:01.678Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R15",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:40:28.679Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R16",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:40:58.417Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R17",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:44:33.244Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R18",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:44:44.344Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R21",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:44:55.248Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R22",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:45:06.559Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    },
+    {
+      "row": "TKWAIT-R14",
+      "reason": "Unverified",
+      "at": "2026-12-11T18:46:09.501Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "5676357e99beb276f56cc24d14d90e2153293302887d63f555dfa8f7973ee190"
+    }
+  ],
+  "closed_at": "2026-12-11T19:53:26.949Z",
+  "closed_head": "fdc648cef18829cfe10dd478550139a03c4df975",
+  "archive_report": "Archive report: esperando-cliente\nClosed: 2026-12-11 on branch feat/esperando-cliente\nCapability: TKWAIT (docs/specs/capabilities/tkwait.md)\nApprovals: 3, last 2026-12-11\nRows: TKWAIT-R1 Waived: Unverified; TKWAIT-R2 Met; TKWAIT-R3 Waived: xD; TKWAIT-R4 Met; TKWAIT-R5 Waived: Unverified; TKWAIT-R6 Waived: Unverified; TKWAIT-R7 Waived: Unverified; TKWAIT-R8 Waived: Unverified; TKWAIT-R9 Waived: Unverified; TKWAIT-R10 Met; TKWAIT-R11 Waived: Unverified; TKWAIT-R12 Waived: Unverified; TKWAIT-R13 Waived: Unverified; TKWAIT-R14 Waived: Unverified; TKWAIT-R15 Waived: Unverified; TKWAIT-R16 Waived: Unverified; TKWAIT-R17 Waived: Unverified; TKWAIT-R18 Waived: Unverified; TKWAIT-R19 Met; TKWAIT-R20 Met; TKWAIT-R21 Waived: Unverified; TKWAIT-R22 Waived: Unverified\nVerdict: PASS after 2 verifier run(s)\nChecks: approval current, evidence matches HEAD, rows closed (sdd.mjs close, checker 0.1.0)\nEnforcement: ci\nDocs: docs/specs/esperando-cliente/requirements.md, design.md, verify.md\nCommits:\n  fdc648c docs(sdd): veredicto PASS de esperando-cliente (corrida 2 de 2)\n  7d101fd fix(tickets): bloqueos del verificador de esperando-cliente (R6, R17)\n  dd18e01 docs(sdd): waive TKWAIT-R14 in esperando-cliente\n  e045644 docs(sdd): waive TKWAIT-R22 in esperando-cliente\n  c7b19db docs(sdd): waive TKWAIT-R21 in esperando-cliente\n  3fb766c docs(sdd): waive TKWAIT-R18 in esperando-cliente\n  7632962 docs(sdd): waive TKWAIT-R17 in esperando-cliente\n  0a04e37 docs(sdd): waive TKWAIT-R16 in esperando-cliente\n  d4d3364 docs(sdd): waive TKWAIT-R15 in esperando-cliente\n  fde60f7 docs(sdd): waive TKWAIT-R13 in esperando-cliente\n  900d7a0 docs(sdd): waive TKWAIT-R12 in esperando-cliente\n  98a520b docs(sdd): waive TKWAIT-R11 in esperando-cliente\n  92f70af docs(sdd): waive TKWAIT-R9 in esperando-cliente\n  03627ce docs(sdd): waive TKWAIT-R8 in esperando-cliente\n  97a3317 docs(sdd): waive TKWAIT-R7 in esperando-cliente\n  ce5df36 docs(sdd): waive TKWAIT-R6 in esperando-cliente\n  fa6055c docs(sdd): waive TKWAIT-R5 in esperando-cliente\n  e1c6ad4 docs(sdd): waive TKWAIT-R3 in esperando-cliente\n  2f881db docs(sdd): waive TKWAIT-R1 in esperando-cliente\n  75f2a12 docs(sdd): approve esperando-cliente\n  c0cdea3 docs(spec): esperando-cliente marca R2, R4 y R10 como preserve\n  cfef825 docs(odd): esperando-cliente T11 hecha con evidencia\n  733db8d feat(portal): esperando-cliente avisa el cierre por inactividad y el dashboard cuenta la espera\n  4cc1521 docs(sdd): approve esperando-cliente\n  beadc35 docs(odd): esperando-cliente aclara la vista de 3A\n  84eb609 docs(odd): esperando-cliente T12 hecha en el front\n  907a23c docs(spec): esperando-cliente suma R21 (portal) y R22 (dashboard)\n  4cb5400 docs(odd): esperando-cliente T10 hecha en el front\n  9bbffef docs(odd): esperando-cliente backend T4-T8 cerrado, revision nativa no disponible\n  f4dfc72 docs(odd): esperando-cliente T8 hecha con evidencia\nPending: merge to the default branch is the user's decision."
+}

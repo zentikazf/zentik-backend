@@ -87,6 +87,7 @@ describe('TicketService.getTicketStats — totales por estado con filtros (Sopor
       IN_REVIEW: 0,
       RESOLVED: 3,
       CLOSED: 0,
+      WAITING_CLIENT: 0,
       TOTAL: 5,
     });
   });

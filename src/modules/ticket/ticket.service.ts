@@ -6,6 +6,8 @@ import {
   TaskStatus,
   TicketCloseReason,
   TicketCriticality,
+  TicketCategory,
+  TicketEventSource,
   SlaSource,
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
@@ -23,7 +25,8 @@ import { UpsertSlaConfigDto } from './dto/upsert-sla-config.dto';
 import { UpsertBusinessHoursDto } from './dto/upsert-business-hours.dto';
 import { ReclassifyTicketDto } from './dto/reclassify-ticket.dto';
 import { domainEvent } from '../../common/events/domain-event.helper';
-import { calculateBusinessDeadline, parseBusinessDays } from '../sla/sla.util';
+import { calculateBusinessDeadline } from '../sla/sla.util';
+import { enterWaiting, leaveWaiting, loadBusinessCalendar } from './ticket-waiting';
 import { TicketEventsService } from './ticket-events.service';
 import { AppConfigService } from '../../config/app.config';
 import { OutboxService } from '../sync/outbox.service';
@@ -137,12 +140,15 @@ export function csvEscape(value: string): string {
 // (ya está entregado): se reabre a IN_PROGRESS primero. CLOSED → OPEN es
 // la reapertura manual de una cancelación (vuelve al inicio del ciclo).
 // Ver specs/ticket-lifecycle-estados-cierre-honesto/{requirements,design}.md.
+// esperando-cliente: solo el staff pone la espera (PATCH), desde Abierto o En curso (TKWAIT-R1/R2).
 const ALLOWED_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
-  OPEN:        ['IN_PROGRESS', 'CLOSED'],
-  IN_PROGRESS: ['RESOLVED', 'OPEN', 'CLOSED'],
+  OPEN:        ['IN_PROGRESS', 'CLOSED', 'WAITING_CLIENT'],
+  IN_PROGRESS: ['RESOLVED', 'OPEN', 'CLOSED', 'WAITING_CLIENT'],
   IN_REVIEW:   ['IN_PROGRESS', 'RESOLVED', 'CLOSED'],
   RESOLVED:    ['IN_PROGRESS'],
   CLOSED:      ['OPEN'],
+  // esperando-cliente: salir de la espera retoma, resuelve o cancela (TKWAIT-R5).
+  WAITING_CLIENT: ['IN_PROGRESS', 'RESOLVED', 'CLOSED'],
 };
 
 // ─── Reapertura (#71 B3) ───────────────────────────────────────────────
@@ -271,6 +277,7 @@ const SUMMARY_TICKET_SELECT = {
   resolutionDeadline: true,
   slaResponseBreached: true,
   slaResolutionBreached: true,
+  closeReason: true,
   clientId: true,
   client: { select: { name: true } },
   task: { select: { assignments: { select: { user: { select: { id: true, name: true, image: true } } } } } },
@@ -285,6 +292,7 @@ function mapTicketStatusToTaskStatus(
     case 'OPEN':
       return hasAssignee ? 'TODO' : 'BACKLOG';
     case 'IN_PROGRESS':
+    case 'WAITING_CLIENT': // la tarea sigue abierta mientras se espera al cliente
       return 'IN_PROGRESS';
     case 'IN_REVIEW':
       return 'IN_REVIEW';
@@ -492,6 +500,7 @@ export class TicketService {
       IN_REVIEW: 0,
       RESOLVED: 0,
       CLOSED: 0,
+      WAITING_CLIENT: 0,
       TOTAL: 0,
     };
 
@@ -1067,6 +1076,13 @@ export class TicketService {
         if (newStatus === 'RESOLVED' && !ticket.resolvedAt) {
           data.resolvedAt = new Date();
         }
+        // esperando-cliente: entrar o salir de la espera (TKWAIT-R1/R3/R5).
+        if (newStatus === 'WAITING_CLIENT') {
+          Object.assign(data, enterWaiting(ticket, new Date()));
+        }
+        if (previousStatus === 'WAITING_CLIENT') {
+          Object.assign(data, await leaveWaiting(tx, ticket, new Date()));
+        }
       }
       if (wantsNotes) {
         data.adminNotes = dto.adminNotes ?? null;
@@ -1460,11 +1476,9 @@ export class TicketService {
 
     const previousStatus = ticket.status;
 
-    // #50 (D8/R4.3): igual que en updateTicket — la bandera vive FUERA de la tx y
-    // el aviso al dispatcher se dispara post-commit.
-    let outboxEnqueued = false;
-
-    await this.prisma.$transaction(async (tx) => {
+    const afterCommit = await this.prisma.$transaction(async (tx) => {
+      // esperando-cliente: cancelar también cierra la espera (TKWAIT-R5).
+      const waitExit = previousStatus === 'WAITING_CLIENT' ? await leaveWaiting(tx, ticket, new Date()) : {};
       await tx.ticket.update({
         where: { id: ticketId },
         data: {
@@ -1475,83 +1489,132 @@ export class TicketService {
           closedByUserId: userId,
           // ⚠️ SIN SLA auto-marks (R1b.6): cancelar no es resolver.
           // resolvedAt/firstResponseAt quedan como estaban.
+          ...waitExit,
         },
       });
 
-      // Evento con fromValue real (R1b.2): la reapertura manual CLOSED → OPEN
-      // y la auditoría lo leen. metadata.note es interna (timeline staff-only).
-      await this.events.writeEventTx(tx, {
-        ticketId,
-        type: 'CLOSED',
-        fromValue: previousStatus,
-        toValue: 'CLOSED',
+      return this.closeCoreTx(tx, ticket, {
+        previousStatus,
+        reason: dto.reason,
+        note: dto.note,
         source: 'TICKET',
         userId,
-        metadata: { reason: dto.reason, note: dto.note },
       });
-
-      // Outbox sync Onnix (paridad con updateTicket): el estado que ve el
-      // cliente cambió → replicar a Onnix (slug 'cerrado' via STATUS_SLUG).
-      // Mismo gate por categoría que el resto del módulo.
-      if (ticket.category === 'SUPPORT_REQUEST') {
-        const wrote = await this.outbox.enqueueTx(tx, {
-          eventType: 'STATUS_CHANGED',
-          aggregateId: ticketId,
-          organizationId: ticket.organizationId,
-          payload: { ticketId },
-        });
-        if (wrote) outboxEnqueued = true;
-      }
-
-      // R1b.4: cancelar el ticket lleva la task SIEMPRE a CANCELLED (el enum
-      // TaskStatus lo tiene; verificado en schema.prisma:49). La rama vieja
-      // "resuelto y cerrado → task DONE" es inalcanzable: desde RESOLVED no
-      // se cancela (guard de arriba). Mismo mecanismo legacy: update directo
-      // del status sin mover la boardColumn.
-      if (ticket.task && ticket.task.status !== 'CANCELLED') {
-        await tx.task.update({
-          where: { id: ticket.task.id },
-          data: { status: 'CANCELLED' },
-        });
-        this.pendingEvents.push(() => {
-          this.eventEmitter.emit('task.updated', {
-            taskId: ticket.task!.id,
-            status: 'CANCELLED',
-            projectId: ticket.task!.projectId,
-            reason: 'ticket_cancelled',
-            organizationId: ticket.organizationId,
-          });
-        });
-      }
     });
 
-    this.flushPendingEvents();
-
-    // #50 (D8/R4.1): drain-on-enqueue post-commit. Ver comentario en updateTicket.
-    if (outboxEnqueued) {
-      this.outbox.notifyEnqueued();
-    }
-
-    this.eventEmitter.emit('ticket.closed', {
-      ...domainEvent('ticket.closed', 'ticket', ticketId, ticket.organizationId, userId),
-      ticketId,
-      reason: dto.reason,
-      previousStatus,
-      organizationId: ticket.organizationId,
-    });
-
-    this.eventEmitter.emit('ticket.updated', {
-      ...domainEvent('ticket.updated', 'ticket', ticketId, ticket.organizationId, userId),
-      ticketId,
-      previousStatus,
-      status: 'CLOSED',
-      organizationId: ticket.organizationId,
-      metadata: { fromTicketUpdate: true, closed: true },
-    });
+    afterCommit();
 
     this.logger.log(`Ticket ${ticketId} cerrado por ${userId} — motivo=${dto.reason}`);
 
     return this.getTicketDetail(ticketId);
+  }
+
+  /**
+   * Núcleo del cierre (CLOSED) que comparten la cancelación del staff (closeTicket) y el
+   * cierre por inactividad del job de espera (TKWAIT-R8/R18). Corre DENTRO de la tx de
+   * quien llama, DESPUÉS de que éste escribió el ticket (closeTicket con un update, el job
+   * con su reclamo condicionado): evento CLOSED, fila STATUS_CHANGED de Onnix y la tarea a
+   * CANCELLED. Devuelve el post-commit (task.updated, drenado del outbox, ticket.closed y
+   * ticket.updated), que quien llama corre después del commit. `extraMetadata` se suma a
+   * la metadata de ticket.updated (el job pasa `notifiedUserIds`).
+   */
+  async closeCoreTx(
+    tx: Prisma.TransactionClient,
+    ticket: {
+      id: string;
+      organizationId: string;
+      category: TicketCategory;
+      task: { id: string; status: TaskStatus; projectId: string } | null;
+    },
+    close: {
+      previousStatus: TicketStatus;
+      reason: string;
+      note?: string;
+      source: TicketEventSource;
+      userId: string | null;
+      /** Un cierre automático registra STATUS_CHANGE, como el cierre por cliente deshabilitado (TKWAIT-R18). */
+      eventType?: 'CLOSED' | 'STATUS_CHANGE';
+    },
+  ): Promise<(extraMetadata?: Record<string, unknown>) => void> {
+    const { id: ticketId, organizationId } = ticket;
+    const actorId = close.userId ?? undefined;
+
+    // #50 (D8/R4.3): igual que en updateTicket — la bandera vive FUERA de la tx y
+    // el aviso al dispatcher se dispara post-commit.
+    let outboxEnqueued = false;
+
+    // Evento con fromValue real (R1b.2): la reapertura manual CLOSED → OPEN
+    // y la auditoría lo leen. metadata.note es interna (timeline staff-only).
+    await this.events.writeEventTx(tx, {
+      ticketId,
+      type: close.eventType ?? 'CLOSED',
+      fromValue: close.previousStatus,
+      toValue: 'CLOSED',
+      source: close.source,
+      userId: close.userId,
+      metadata: close.note === undefined ? { reason: close.reason } : { reason: close.reason, note: close.note },
+    });
+
+    // Outbox sync Onnix (paridad con updateTicket): el estado que ve el
+    // cliente cambió → replicar a Onnix (slug 'cerrado' via STATUS_SLUG).
+    // Mismo gate por categoría que el resto del módulo.
+    if (ticket.category === 'SUPPORT_REQUEST') {
+      const wrote = await this.outbox.enqueueTx(tx, {
+        eventType: 'STATUS_CHANGED',
+        aggregateId: ticketId,
+        organizationId,
+        payload: { ticketId },
+      });
+      if (wrote) outboxEnqueued = true;
+    }
+
+    // R1b.4: cancelar el ticket lleva la task SIEMPRE a CANCELLED (el enum
+    // TaskStatus lo tiene; verificado en schema.prisma:49). La rama vieja
+    // "resuelto y cerrado → task DONE" es inalcanzable: desde RESOLVED no
+    // se cancela (guard de closeTicket). Mismo mecanismo legacy: update directo
+    // del status sin mover la boardColumn.
+    const task = ticket.task;
+    if (task && task.status !== 'CANCELLED') {
+      await tx.task.update({
+        where: { id: task.id },
+        data: { status: 'CANCELLED' },
+      });
+      this.pendingEvents.push(() => {
+        this.eventEmitter.emit('task.updated', {
+          taskId: task.id,
+          status: 'CANCELLED',
+          projectId: task.projectId,
+          reason: 'ticket_cancelled',
+          organizationId,
+        });
+      });
+    }
+
+    return (extraMetadata = {}) => {
+      this.flushPendingEvents();
+
+      // #50 (D8/R4.1): drain-on-enqueue post-commit. Ver comentario en updateTicket.
+      if (outboxEnqueued) {
+        this.outbox.notifyEnqueued();
+      }
+
+      this.eventEmitter.emit('ticket.closed', {
+        ...domainEvent('ticket.closed', 'ticket', ticketId, organizationId, actorId),
+        ticketId,
+        reason: close.reason,
+        previousStatus: close.previousStatus,
+        organizationId,
+      });
+
+      this.eventEmitter.emit('ticket.updated', {
+        ...domainEvent('ticket.updated', 'ticket', ticketId, organizationId, actorId),
+        ticketId,
+        previousStatus: close.previousStatus,
+        status: 'CLOSED',
+        organizationId,
+        metadata: { fromTicketUpdate: true, closed: true, ...extraMetadata },
+      });
+    };
   }
 
   // ────────────────────────────────────────────────────────────
@@ -1575,8 +1638,11 @@ export class TicketService {
         id: true,
         status: true,
         organizationId: true,
+        category: true,
         firstResponseAt: true,
         resolvedAt: true,
+        resolutionDeadline: true,
+        waitingSince: true,
       },
     });
     if (!ticket) return null; // task no es de un ticket → no hacer nada
@@ -1614,6 +1680,13 @@ export class TicketService {
       return null;
     }
 
+    // esperando-cliente: la tarea de un ticket en espera ya está IN_PROGRESS, y el
+    // tablero emite task.moved en cada movimiento (también al reordenar). Una tarjeta
+    // que sigue o vuelve a "En curso" no es una salida de la espera (TKWAIT-R1).
+    if (ticket.status === 'WAITING_CLIENT' && targetTicketStatus === 'IN_PROGRESS') {
+      return null;
+    }
+
     // Verificar transición válida; si no es válida, registrar warning y abortar
     const allowed = ALLOWED_TRANSITIONS[ticket.status];
     if (!allowed.includes(targetTicketStatus)) {
@@ -1646,7 +1719,22 @@ export class TicketService {
       data.resolvedAt = new Date();
     }
 
+    // esperando-cliente (TKWAIT-R17): salir de la espera desde el tablero también avisa a
+    // Onnix. Solo ese caso: el resto de los movimientos del tablero sigue sin encolar.
+    let outboxEnqueued = false;
     const updated = await this.prisma.$transaction(async (tx) => {
+      // esperando-cliente: mover la tarjeta también cierra la espera (TKWAIT-R5).
+      if (ticket.status === 'WAITING_CLIENT') {
+        Object.assign(data, await leaveWaiting(tx, ticket, new Date()));
+        if (ticket.category === 'SUPPORT_REQUEST') {
+          outboxEnqueued = await this.outbox.enqueueTx(tx, {
+            eventType: 'STATUS_CHANGED',
+            aggregateId: ticket.id,
+            organizationId: ticket.organizationId,
+            payload: { ticketId: ticket.id },
+          });
+        }
+      }
       const result = await tx.ticket.update({
         where: { id: ticket.id },
         data,
@@ -1706,6 +1794,7 @@ export class TicketService {
       }
       return result;
     });
+    if (outboxEnqueued) this.outbox.notifyEnqueued();
 
     this.eventEmitter.emit('ticket.updated', {
       ...domainEvent('ticket.updated', 'ticket', ticket.id, ticket.organizationId, userId),
@@ -1834,16 +1923,7 @@ export class TicketService {
       );
 
       if (slaConfig) {
-        const [businessHours, holidayRows] = await Promise.all([
-          this.prisma.businessHoursConfig.findUnique({ where: { organizationId: orgId } }),
-          this.prisma.holiday.findMany({ where: { organizationId: orgId }, select: { date: true } }),
-        ]);
-
-        const bhConfig = businessHours
-          ? { start: businessHours.businessHoursStart, end: businessHours.businessHoursEnd, days: parseBusinessDays(businessHours.businessDays), timezone: businessHours.timezone }
-          : undefined;
-
-        const holidays = holidayRows.map((h) => h.date);
+        const { bhConfig, holidays } = await loadBusinessCalendar(this.prisma, orgId);
         const now = new Date();
         responseDeadline = calculateBusinessDeadline(now, slaConfig.responseTimeMinutes, bhConfig, holidays);
         resolutionDeadline = calculateBusinessDeadline(now, slaConfig.resolutionTimeMinutes, bhConfig, holidays);

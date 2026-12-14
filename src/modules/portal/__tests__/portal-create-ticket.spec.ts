@@ -535,22 +535,27 @@ describe('PortalService — criticidades y tipos del portal (#42 Fase 2)', () =>
       // #43 R1b.3: `closeNote` es el comentario de cancelación (interno) — se suma
       // a la lista prohibida junto a `adminNotes`. El cliente ve el estado
       // «Cancelado» pero nunca el motivo interno de la cancelación / cierre.
-      await service.getTicketDetail(USER, 'ticket-1');
+      // esperando-cliente (TKWAIT-R21): `closeReason` se lee para calcular `closedByInactivity`, pero nunca viaja
+      // en la respuesta; los otros campos internos ni se leen.
+      prisma.ticket.findFirst.mockResolvedValue({ id: 'ticket-1', status: 'CLOSED', closeReason: 'OTHER' } as never);
+      const detailResponse = await service.getTicketDetail(USER, 'ticket-1');
 
       const detail = prisma.ticket.findFirst.mock.calls[0][0]!;
       expect(detail.include).toBeUndefined(); // include = todos los escalares → prohibido acá
-      for (const campo of ['adminNotes', 'closeNote', 'closeReason', 'closedAt', 'closedByUserId']) {
+      for (const campo of ['adminNotes', 'closeNote', 'closedAt', 'closedByUserId']) {
         expect(detail.select).not.toHaveProperty(campo);
       }
+      expect(detailResponse).not.toHaveProperty('closeReason');
 
-      prisma.ticket.findMany.mockResolvedValue([] as never);
-      await service.getTickets(USER);
+      prisma.ticket.findMany.mockResolvedValue([{ id: 't1', status: 'CLOSED', closeReason: 'OTHER' }] as never);
+      const listResponse = await service.getTickets(USER);
 
       const list = prisma.ticket.findMany.mock.calls[0][0]!;
       expect(list.include).toBeUndefined();
-      for (const campo of ['adminNotes', 'closeNote', 'closeReason', 'closedAt', 'closedByUserId']) {
+      for (const campo of ['adminNotes', 'closeNote', 'closedAt', 'closedByUserId']) {
         expect(list.select).not.toHaveProperty(campo);
       }
+      expect(listResponse.data[0]).not.toHaveProperty('closeReason');
     });
 
     it('sigue scopeado al cliente logueado (un ticket ajeno es 404)', async () => {

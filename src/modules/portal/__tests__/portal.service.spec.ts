@@ -1118,3 +1118,59 @@ describe('PortalService.getMyHours — los tres estados de facturación (#62)', 
     });
   });
 });
+
+describe('PortalService tickets — cierre por inactividad (esperando-cliente)', () => {
+  let prisma: DeepMockProxy<PrismaService>;
+  let service: PortalService;
+
+  beforeEach(() => {
+    prisma = mockDeep<PrismaService>();
+    service = new PortalService(
+      prisma,
+      mockDeep<EventEmitter2>(),
+      mockDeep<AuditService>(),
+      mockDeep<FileService>(),
+      mockDeep<StorageService>(),
+      mockDeep<OutboxService>(),
+      mockDeep<ClientBillingPdfService>(),
+    );
+    prisma.client.findFirst.mockResolvedValue({ id: 'client-1', organizationId: 'org-1' } as never);
+  });
+
+  it('[TKWAIT-R21] el listado devuelve closedByInactivity solo para CLOSED + CLIENT_INACTIVITY, sin closeReason', async () => {
+    prisma.ticket.findMany.mockResolvedValue([
+      { id: 't1', status: 'CLOSED', closeReason: 'CLIENT_INACTIVITY' },
+      { id: 't2', status: 'CLOSED', closeReason: 'DUPLICATE' },
+      // Reabierto: reabrir no borra closeReason, manda el estado.
+      { id: 't3', status: 'OPEN', closeReason: 'CLIENT_INACTIVITY' },
+      { id: 't4', status: 'WAITING_CLIENT', closeReason: null },
+    ] as never);
+
+    const result = await service.getTickets('user-1');
+
+    expect(prisma.ticket.findMany.mock.calls[0][0]?.select).toEqual(expect.objectContaining({ closeReason: true }));
+    expect(result.data.map((t) => [t.id, t.closedByInactivity])).toEqual([
+      ['t1', true],
+      ['t2', false],
+      ['t3', false],
+      ['t4', false],
+    ]);
+    for (const t of result.data) expect(t).not.toHaveProperty('closeReason');
+    expect(result.meta.total).toBe(4);
+  });
+
+  it('[TKWAIT-R21] el detalle devuelve closedByInactivity, sin closeReason', async () => {
+    prisma.ticket.findFirst.mockResolvedValue({ id: 't1', status: 'CLOSED', closeReason: 'CLIENT_INACTIVITY' } as never);
+    const closed = await service.getTicketDetail('user-1', 't1');
+    expect(closed).toEqual({ id: 't1', status: 'CLOSED', closedByInactivity: true });
+
+    prisma.ticket.findFirst.mockResolvedValue({ id: 't2', status: 'CLOSED', closeReason: 'OTHER' } as never);
+    const cancelled = await service.getTicketDetail('user-1', 't2');
+    expect(cancelled).toEqual({ id: 't2', status: 'CLOSED', closedByInactivity: false });
+  });
+
+  it('el detalle de un ticket ajeno sigue respondiendo TICKET_NOT_FOUND, como antes', async () => {
+    prisma.ticket.findFirst.mockResolvedValue(null);
+    await expect(service.getTicketDetail('user-1', 'other')).rejects.toMatchObject({ code: 'TICKET_NOT_FOUND' });
+  });
+});
