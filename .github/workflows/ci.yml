@@ -70,8 +70,17 @@ jobs:
   #   huella del commit donde se cerró, volver a chequearla fallaría siempre. Un job salteado cuenta
   #   como exitoso en los checks obligatorios. La promoción se reconoce por las dos ramas y porque
   #   la cabeza es de este mismo repo: un PR a main desde la rama develop de un fork sí lo corre.
-  # El checker es una copia de cto-flow 0.1.0 (marketplace cto-josu, commit 956b190) en tools/cto-flow/.
-  # Para actualizarlo, volver a copiar bin/sdd.mjs y bin/lib/sdd-*.mjs del plugin.
+  # - El código del checker sale de la rama destino (git archive origin/<base>), no de la cabeza del PR.
+  #   Así un PR que cambia tools/cto-flow no cambia el código que lo juzga (la config de la spec, jest y
+  #   el lockfile siguen saliendo de la cabeza), y actualizar el checker no mueve la huella de código de
+  #   una spec ya verificada (tools/ cuenta en la huella). Un checker nuevo rige en toda corrida
+  #   posterior a su merge, re-runs incluidos; un cambio de este ci.yml, solo en PRs abiertos o
+  #   actualizados después. Si la rama destino no tiene tools/cto-flow (main antes de promover develop),
+  #   el job falla con un error que lo dice.
+  # El checker es una copia de cto-flow 0.1.0 (marketplace cto-josu, commit 956b190) en tools/cto-flow/,
+  # con dos arreglos del plugin (skills-cto-josu 5232d09 y 167c66e): la clave de JUnit en la corrida de
+  # base y parseVerifyRows solo sobre la matriz. Para actualizarlo, volver a copiar bin/sdd.mjs y
+  # bin/lib/sdd-*.mjs del plugin.
   sdd-check:
     if: github.event_name == 'pull_request' && !(github.base_ref == 'main' && github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
@@ -125,10 +134,19 @@ jobs:
         if: steps.specs.outputs.features != ''
         env:
           FEATURES: ${{ steps.specs.outputs.features }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
+          set -euo pipefail
+          checker="$RUNNER_TEMP/cto-flow-base"
+          if ! git cat-file -e "origin/$BASE_REF:tools/cto-flow/bin/sdd.mjs" 2>/dev/null; then
+            echo "::error::origin/$BASE_REF no tiene tools/cto-flow: el checker sale de la rama destino (promové develop primero)"
+            exit 1
+          fi
+          mkdir -p "$checker"
+          git archive "origin/$BASE_REF" tools/cto-flow | tar -xf - -C "$checker"
           rc=0
           for feature in $FEATURES; do
             echo "== $feature"
-            node tools/cto-flow/bin/sdd.mjs check "$feature" || rc=1
+            node "$checker/tools/cto-flow/bin/sdd.mjs" check "$feature" || rc=1
           done
           exit $rc
