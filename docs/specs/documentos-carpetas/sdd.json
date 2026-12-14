@@ -1,0 +1,13 @@
+{
+  "feature": "documentos-carpetas",
+  "status": "open",
+  "mode": "solo",
+  "branch": "feat/documentos-carpetas",
+  "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+  "engram_project": "zentik-backend",
+  "enforcement": "ci",
+  "checker_version": "0.1.0",
+  "created_at": "2026-12-14T17:50:13.778Z",
+  "approvals": [],
+  "waivers": []
+}
