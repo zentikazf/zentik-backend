@@ -8,6 +8,32 @@
   "enforcement": "ci",
   "checker_version": "0.1.0",
   "created_at": "2026-12-14T17:50:13.778Z",
-  "approvals": [],
+  "approvals": [
+    {
+      "at": "2026-12-14T18:04:23.069Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "de6bcd60e5c139b22962d4c50fad8ad9084af510",
+      "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+      "scope": "full",
+      "files": {
+        "docs/specs/documentos-carpetas/requirements.md": {
+          "blob_sha256": "f0b828690ca7cd875a69d4298c4ae65c71e6c596c9d89293143e324a7486c1c3",
+          "normative_sha256": "c6b2c787ceb3afbdba4773afd1268dbb3a4de3efcfd38ccc39e95fe0a74e4124"
+        },
+        "docs/specs/documentos-carpetas/design.md": {
+          "blob_sha256": "f0393fd022fbb09b83f629509afd898c6f5cd5957df1a49e6d2ed26af3a0906b",
+          "normative_sha256": "2658b86ee7c02b86108fc9f00f2fe2e8fc1ae384c7d2a4aa95fa657711ac7b42"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    }
+  ],
   "waivers": []
 }
