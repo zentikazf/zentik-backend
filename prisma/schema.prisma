@@ -297,6 +297,8 @@ model User {
   fileDownloadEvents       FileDownloadEvent[]
   createdContractPackages  ContractPackage[]            @relation("ContractPackageCreator")
   appliedContractPackages  ContractPackageApplication[] @relation("ContractPackageApplier")
+  createdDocumentFolders   DocumentFolder[]             @relation("DocumentFolderCreatedBy")
+  deletedDocumentFolders   DocumentFolder[]             @relation("DocumentFolderDeletedBy")
 
   @@index([clientId])
   @@map("users")
@@ -374,6 +376,7 @@ model Organization {
   ticketTypes           TicketType[]
   criticalityConfigs    TicketCriticalityConfig[]
   contractPackages      ContractPackage[]
+  documentFolders       DocumentFolder[]
 
   @@index([slug])
   @@map("organizations")
@@ -540,6 +543,7 @@ model Project {
   documents    File[]                 @relation("ProjectDocuments")
 
   contractPackageApplications ContractPackageApplication[]
+  documentFolders             DocumentFolder[]
 
   @@unique([organizationId, slug])
   @@index([organizationId])
@@ -922,6 +926,9 @@ model File {
   category         FileCategory      @default(ATTACHMENT)
   // Compartir con cliente
   clientVisible    Boolean           @default(false) @map("client_visible")
+  // Carpeta del documento. NULL = raiz del arbol: todo documento previo a las
+  // carpetas queda ahi, sin backfill (DOC-R16).
+  folderId         String?           @map("folder_id")
   documentCategory DocumentCategory? @map("document_category") // DEPRECATED — categories no longer used in UI, kept for legacy data
   // Versionado (DEPRECATED — replaced by edit-overwrite, kept for legacy data)
   parentFileId     String?           @map("parent_file_id")
@@ -943,6 +950,7 @@ model File {
   parentFile     File?               @relation("FileVersions", fields: [parentFileId], references: [id], onDelete: SetNull)
   versions       File[]              @relation("FileVersions")
   deletedBy      User?               @relation("FileDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  folder         DocumentFolder?     @relation(fields: [folderId], references: [id], onDelete: SetNull)
   downloadEvents FileDownloadEvent[]
 
   @@index([organizationId])
@@ -958,6 +966,7 @@ model File {
   @@index([parentFileId])
   @@index([clientId])
   @@index([clientId, deletedAt])
+  @@index([folderId])
   @@map("files")
 }
 
@@ -976,6 +985,48 @@ model FileDownloadEvent {
   @@index([userId])
   @@index([downloadedAt])
   @@map("file_download_events")
+}
+
+// ── documentos-carpetas: ARBOL de carpetas de documentos ─────────────────────
+// Cada proyecto y cada cliente tiene su propio arbol (exactamente uno de
+// projectId / clientId; lo garantiza el service, que solo crea carpetas desde
+// las rutas de proyecto o de cliente). Lista de adyacencia: `parentId` null =
+// raiz. Sin path/level persistidos: los arboles son chicos y la rama visible se
+// calcula en memoria.
+//
+// onDelete: Restrict en el padre a proposito — borrar un padre con hijas debe
+// fallar ruidoso. La baja normal es logica (`deletedAt`) y solo de carpetas
+// vacias (DOC-R23 / DOC-R24).
+model DocumentFolder {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  projectId      String?   @map("project_id")
+  clientId       String?   @map("client_id")
+  parentId       String?   @map("parent_id")
+  name           String    @db.VarChar(120)
+  /// Si el cliente ve esta carpeta en el portal. Nace oculta (DOC-R3). Una carpeta
+  /// oculta esconde todo lo que tiene adentro, aunque el documento este visible.
+  clientVisible  Boolean   @default(false) @map("client_visible")
+  createdById    String    @map("created_by_id")
+  // Soft delete
+  deletedAt      DateTime? @map("deleted_at")
+  deletedById    String?   @map("deleted_by_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client       Client?          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  parent       DocumentFolder?  @relation("DocumentFolderTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children     DocumentFolder[] @relation("DocumentFolderTree")
+  createdBy    User             @relation("DocumentFolderCreatedBy", fields: [createdById], references: [id])
+  deletedBy    User?            @relation("DocumentFolderDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  files        File[]
+
+  @@index([projectId, deletedAt])
+  @@index([clientId, deletedAt])
+  @@index([parentId])
+  @@map("document_folders")
 }
 
 // ============================================================================
@@ -1055,6 +1106,7 @@ model Client {
   billingStatements ClientBillingStatement[]
   creditNotes       CreditNote[]
   files             File[]                   @relation("ClientFiles")
+  documentFolders   DocumentFolder[]
 
   @@index([organizationId])
   @@index([organizationId, status])
