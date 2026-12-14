@@ -181,7 +181,7 @@ describe('Soporte — resumen y totales por estado por HTTP (BC2, BC3)', () => {
       const res = await request(app.getHttpServer()).get(STATS_URL);
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ OPEN: 0, IN_PROGRESS: 0, IN_REVIEW: 0, RESOLVED: 0, CLOSED: 0, TOTAL: 0 });
+      expect(res.body).toEqual({ OPEN: 0, IN_PROGRESS: 0, IN_REVIEW: 0, RESOLVED: 0, CLOSED: 0, WAITING_CLIENT: 0, TOTAL: 0 });
       expect(prisma.ticket.groupBy.mock.calls[0][0].where).toEqual({ organizationId: ORG });
     });
 

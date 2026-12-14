@@ -1,13 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { Prisma } from '@prisma/client';
+import { Prisma, TicketCategory, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { CreateChannelDto, ChannelTypeDto } from './dto/create-channel.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { UpdateMessageDto } from './dto/update-message.dto';
 import { AppException } from '../../common/filters/app-exception';
+import { domainEvent } from '../../common/events/domain-event.helper';
 import { OutboxService } from '../sync/outbox.service';
+import { TicketEventsService } from '../ticket/ticket-events.service';
+import { leaveWaiting } from '../ticket/ticket-waiting';
 
 // ============================================
 // ChannelService — Gestion de canales de chat
@@ -309,6 +312,38 @@ export class ChannelService {
  */
 type PrismaLike = Prisma.TransactionClient | PrismaService;
 
+/** El ticket de un canal, como lo lee `create` (gates + espera del cliente). */
+interface ChannelTicket {
+  id: string;
+  status: TicketStatus;
+  category: TicketCategory;
+  organizationId: string;
+  title: string;
+  projectId: string;
+  clientId: string;
+  waitingSince: Date | null;
+  resolutionDeadline: Date | null;
+}
+
+/**
+ * Gate read-only (feature #11 + #43): un ticket en estado terminal para el cliente —
+ * RESOLVED (resuelto) o CLOSED (cancelado, #43 D3b; o cerrado por inactividad,
+ * TKWAIT-R10) — no acepta mensajes del cliente. Se conserva el código
+ * TICKET_RESOLVED_READ_ONLY para ambos estados: el frontend lo trata como "chat de
+ * solo lectura" sin distinguir la causa. Quien llama decide que el sender es cliente.
+ */
+function assertClientCanWrite(status: TicketStatus | undefined, channelId: string): void {
+  if (status !== 'RESOLVED' && status !== 'CLOSED') return;
+  throw new AppException(
+    status === 'RESOLVED'
+      ? 'El ticket está resuelto. Creá una nueva consulta para continuar.'
+      : 'El ticket fue cancelado. Creá una nueva consulta para continuar.',
+    'TICKET_RESOLVED_READ_ONLY',
+    403,
+    { channelId },
+  );
+}
+
 @Injectable()
 export class MessageService {
   private readonly logger = new Logger(MessageService.name);
@@ -329,6 +364,9 @@ export class MessageService {
     // de la MISMA tx que lo crea. 4º parametro nuevo — los specs que instancian
     // MessageService a mano deben pasar el mock.
     private readonly outbox: OutboxService,
+    // esperando-cliente (TKWAIT-R18): la respuesta del cliente que saca un ticket
+    // de la espera deja su STATUS_CHANGE en la misma tx del mensaje.
+    private readonly events: TicketEventsService,
   ) {}
 
   /** Enrich message with senderType + resolved file URLs */
@@ -431,7 +469,9 @@ export class MessageService {
     const [sender, channel] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
-        select: { clientId: true },
+        // esperando-cliente (TKWAIT-R6): `clientProfile` reconoce al dueño de la cuenta del
+        // cliente, que tiene `clientId: null` y queda ligado por `Client.userId`.
+        select: { clientId: true, clientProfile: { select: { id: true } } },
       }),
       this.prisma.channel.findUnique({
         where: { id: channelId },
@@ -439,24 +479,29 @@ export class MessageService {
         // D5): son exactamente los datos que necesita el gate de encolado del
         // outbox mas abajo. Se aprovecha la query que ya existia para el gate
         // read-only en vez de sumar un round-trip nuevo por mensaje.
+        // esperando-cliente (TKWAIT-R6): title/projectId/clientId alimentan el
+        // `ticket.updated`, y waitingSince/resolutionDeadline el reclamo de la
+        // espera. Misma fila, sin round-trip nuevo.
         select: {
           ticket: {
-            select: { id: true, status: true, category: true, organizationId: true },
+            select: {
+              id: true,
+              status: true,
+              category: true,
+              organizationId: true,
+              title: true,
+              projectId: true,
+              clientId: true,
+              waitingSince: true,
+              resolutionDeadline: true,
+            },
           },
         },
       }),
     ]);
 
-    const ticketStatus = channel?.ticket?.status;
-    if (sender?.clientId && (ticketStatus === 'RESOLVED' || ticketStatus === 'CLOSED')) {
-      throw new AppException(
-        ticketStatus === 'RESOLVED'
-          ? 'El ticket está resuelto. Creá una nueva consulta para continuar.'
-          : 'El ticket fue cancelado. Creá una nueva consulta para continuar.',
-        'TICKET_RESOLVED_READ_ONLY',
-        403,
-        { channelId },
-      );
+    if (sender?.clientId) {
+      assertClientCanWrite(channel?.ticket?.status, channelId);
     }
 
     // Gate de encolado al outbox de OSD (#50 R2.1): el mensaje viaja como
@@ -471,6 +516,13 @@ export class MessageService {
     const ticket = channel?.ticket;
     const syncTicket =
       ticket && ticket.category === 'SUPPORT_REQUEST' ? ticket : null;
+
+    // esperando-cliente (TKWAIT-R6): la respuesta de un cliente a un ticket en
+    // espera lo devuelve al equipo, sea un usuario del cliente o el dueño de la
+    // cuenta. El mensaje del staff no cambia nada.
+    const isClientSender = Boolean(sender?.clientId || sender?.clientProfile);
+    const waitingTicket =
+      isClientSender && ticket?.status === 'WAITING_CLIENT' ? ticket : null;
 
     // La transaccion se abre SOLO cuando hay algo que encolar, y es a proposito.
     // Envolver SIEMPRE las 4 escrituras (como quedo en el primer pase de #50)
@@ -501,23 +553,37 @@ export class MessageService {
     // Payload `{ ticketId, messageId }` (R2.2): el dispatcher RELEE el Message al
     // drenar; no se snapshotea el contenido (si el mensaje se borro antes del
     // envio, el drain lo skipea).
-    const { messageId, final, enqueued } = syncTicket
+    //
+    // esperando-cliente (TKWAIT-R6/R15): la respuesta del cliente a un ticket en
+    // espera TAMBIEN abre la tx, sea o no de soporte: el reclamo de la espera y el
+    // mensaje se guardan juntos o no se guarda ninguno.
+    const { messageId, final, enqueued, leftWait } = syncTicket || waitingTicket
       ? await this.prisma.$transaction(
           async (tx) => {
+            const claim = waitingTicket
+              ? await this.claimClientReply(tx, waitingTicket, userId, channelId)
+              : { leftWait: false, enqueued: false };
             const written = await this.writeMessage(tx, channelId, userId, dto);
-            const wroteOutboxRow = await this.outbox.enqueueTx(tx, {
-              eventType: 'COMMENT_ADDED',
-              aggregateId: syncTicket.id,
-              organizationId: syncTicket.organizationId,
-              payload: { ticketId: syncTicket.id, messageId: written.messageId },
-            });
-            return { ...written, enqueued: wroteOutboxRow };
+            const wroteOutboxRow = syncTicket
+              ? await this.outbox.enqueueTx(tx, {
+                  eventType: 'COMMENT_ADDED',
+                  aggregateId: syncTicket.id,
+                  organizationId: syncTicket.organizationId,
+                  payload: { ticketId: syncTicket.id, messageId: written.messageId },
+                })
+              : false;
+            return {
+              ...written,
+              enqueued: wroteOutboxRow || claim.enqueued,
+              leftWait: claim.leftWait,
+            };
           },
           { maxWait: 5_000, timeout: 15_000 },
         )
       : {
           ...(await this.writeMessage(this.prisma, channelId, userId, dto)),
           enqueued: false,
+          leftWait: false,
         };
 
     // Drain-on-enqueue (#50 R4.3): POST-COMMIT, jamas adentro de la tx — si la tx
@@ -527,6 +593,23 @@ export class MessageService {
     // `pending` y el cron horario la levanta.
     if (enqueued) {
       this.outbox.notifyEnqueued();
+    }
+
+    // esperando-cliente (TKWAIT-R18): el cambio de estado sale POST-COMMIT, con la
+    // misma forma que el de ticket.service.updateTicket. El actor es el cliente:
+    // el listener de notificaciones no le avisa de su propia respuesta.
+    if (leftWait && waitingTicket) {
+      this.eventEmitter.emit('ticket.updated', {
+        ...domainEvent('ticket.updated', 'ticket', waitingTicket.id, waitingTicket.organizationId, userId),
+        ticketId: waitingTicket.id,
+        title: waitingTicket.title,
+        previousStatus: 'WAITING_CLIENT',
+        status: 'IN_PROGRESS',
+        projectId: waitingTicket.projectId,
+        clientId: waitingTicket.clientId,
+        organizationId: waitingTicket.organizationId,
+        metadata: { fromTicketUpdate: true },
+      });
     }
 
     const enriched = await this.enrichMessage(final!);
@@ -544,6 +627,68 @@ export class MessageService {
     );
 
     return enriched;
+  }
+
+  /**
+   * esperando-cliente (TKWAIT-R6/R15/R17/R18): el cliente respondió en el chat de un
+   * ticket en espera. Corre DENTRO de la tx del mensaje y ANTES de guardarlo.
+   *
+   * Reclama WAITING_CLIENT → IN_PROGRESS con un `updateMany` condicionado al
+   * `waitingSince` leído: si el job de inactividad o el staff movieron el ticket en
+   * el medio, el reclamo no matchea (count 0) y no se pisa su cambio.
+   * - Ganó: escribe el STATUS_CHANGE (fuente SYSTEM) y, para soporte, encola el
+   *   STATUS_CHANGED de Onnix, igual que updateTicket.
+   * - Perdió: relee el estado. Si el ticket quedó terminal para el cliente (ej. el
+   *   cierre por inactividad), rechaza con el mismo gate read-only. Si no (el staff
+   *   ya lo movió), el mensaje se guarda igual, sin cambio de estado: el cliente no
+   *   pierde su mensaje por una carrera con el equipo.
+   *
+   * La tarea del kanban no se toca: WAITING_CLIENT e IN_PROGRESS mapean al mismo
+   * estado de tarea (mapTicketStatusToTaskStatus, en ticket.service).
+   */
+  private async claimClientReply(
+    tx: Prisma.TransactionClient,
+    ticket: ChannelTicket,
+    userId: string,
+    channelId: string,
+  ): Promise<{ leftWait: boolean; enqueued: boolean }> {
+    const waitExit = await leaveWaiting(tx, ticket, new Date());
+    const { count } = await tx.ticket.updateMany({
+      where: { id: ticket.id, status: 'WAITING_CLIENT', waitingSince: ticket.waitingSince },
+      data: { status: 'IN_PROGRESS', ...waitExit },
+    });
+
+    if (count === 0) {
+      const current = await tx.ticket.findUnique({
+        where: { id: ticket.id },
+        select: { status: true },
+      });
+      assertClientCanWrite(current?.status, channelId);
+      this.logger.log(`Reclamo de espera perdido: ticket ${ticket.id} ya está en ${current?.status ?? '∅'}`);
+      return { leftWait: false, enqueued: false };
+    }
+
+    await this.events.writeEventTx(tx, {
+      ticketId: ticket.id,
+      type: 'STATUS_CHANGE',
+      fromValue: 'WAITING_CLIENT',
+      toValue: 'IN_PROGRESS',
+      source: 'SYSTEM',
+      userId,
+    });
+
+    // Mismo gate por categoría que updateTicket: solo los tickets de soporte se
+    // replican a Onnix.
+    const enqueued =
+      ticket.category === 'SUPPORT_REQUEST'
+        ? await this.outbox.enqueueTx(tx, {
+            eventType: 'STATUS_CHANGED',
+            aggregateId: ticket.id,
+            organizationId: ticket.organizationId,
+            payload: { ticketId: ticket.id },
+          })
+        : false;
+    return { leftWait: true, enqueued };
   }
 
   /**

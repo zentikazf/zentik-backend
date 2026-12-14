@@ -156,6 +156,12 @@ describe('OnnixMappingService', () => {
       expect(await service.resolveStatusSlug(TicketStatus.OPEN, TRACE)).toBe('nuevo');
       expect(await service.resolveStatusSlug(TicketStatus.RESOLVED, TRACE)).toBe('resuelto');
     });
+
+    it('[TKWAIT-R17] maps WAITING_CLIENT to en_proceso until Onnix has a waiting status', async () => {
+      const slug = await service.resolveStatusSlug(TicketStatus.WAITING_CLIENT, TRACE);
+      expect(slug).toBe('en_proceso');
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe('resolveCatalogIds — R19 (scoped por org)', () => {

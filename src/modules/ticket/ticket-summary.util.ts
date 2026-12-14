@@ -1,4 +1,4 @@
-import { TicketStatus } from '@prisma/client';
+import { TicketCloseReason, TicketStatus } from '@prisma/client';
 import { AppException } from '../../common/filters/app-exception';
 import { addDays, businessDayKey, dateOnly, hasIsoParam } from '../../common/utils/business-time';
 
@@ -17,6 +17,8 @@ export interface TicketsSummary {
     breached: number;
     breachedOpen: number;
     onTime: number;
+    /** esperando-cliente (TKWAIT-R11): los cerrados por inactividad del cliente, que no entran en el SLA. */
+    closedByInactivity: number;
     firstResponseMedianMinutes: number | null;
     resolutionMedianMinutes: number | null;
   };
@@ -43,6 +45,7 @@ export interface SummaryTicket {
   resolutionDeadline: Date | null;
   slaResponseBreached: boolean;
   slaResolutionBreached: boolean;
+  closeReason: TicketCloseReason | null;
   clientId: string;
   client: { name: string };
   task: { assignments: { user: { id: string; name: string; image: string | null } }[] } | null;
@@ -66,8 +69,11 @@ const MINUTE_MS = 60 * 1000;
 /** El mismo tope que los reportes por día (#76 D9 / #77 R10.1). */
 const MAX_RANGE_DAYS = 366;
 
-/** Los estados en los que un ticket sigue abierto: un vencido ahí todavía se puede atender. */
-const OPEN_STATUSES: TicketStatus[] = ['OPEN', 'IN_PROGRESS', 'IN_REVIEW'];
+/**
+ * Los estados en los que un ticket sigue abierto: un vencido ahí todavía se puede atender. Esperando al cliente
+ * también (TKWAIT-R12).
+ */
+const OPEN_STATUSES: TicketStatus[] = ['OPEN', 'IN_PROGRESS', 'IN_REVIEW', 'WAITING_CLIENT'];
 
 /**
  * 'YYYY-MM-DD' → medianoche UTC de esa fecha; cualquier otra cosa (un ISO con hora incluido), o una fecha que no
@@ -123,8 +129,17 @@ function firstResponseMs(tickets: SummaryTicket[]): number[] {
   return tickets.flatMap((t) => (t.firstResponseAt ? [t.firstResponseAt.getTime() - t.createdAt.getTime()] : []));
 }
 
+/**
+ * esperando-cliente (TKWAIT-R11): cerrado por el job al quinto día hábil sin respuesta. Un ticket reabierto a mano
+ * conserva el `closeReason` viejo, por eso se mira también el estado.
+ */
+function isInactivityClose(t: SummaryTicket): boolean {
+  return t.status === 'CLOSED' && t.closeReason === 'CLIENT_INACTIVITY';
+}
+
+/** Con SLA: tiene plazo y no es un cierre por inactividad del cliente, que queda afuera del cumplimiento (R11). */
 function hasSla(t: SummaryTicket): boolean {
-  return t.responseDeadline !== null || t.resolutionDeadline !== null;
+  return !isInactivityClose(t) && (t.responseDeadline !== null || t.resolutionDeadline !== null);
 }
 
 /** Vencido: tiene SLA y `sla-cron` ya marcó vencida la respuesta o la resolución. */
@@ -153,7 +168,14 @@ export function summarizeTickets(
   const breached = tickets.filter(isBreached);
   const resolved = tickets.filter((t) => t.status === 'RESOLVED');
 
-  const byStatus: Record<TicketStatus, number> = { OPEN: 0, IN_PROGRESS: 0, IN_REVIEW: 0, RESOLVED: 0, CLOSED: 0 };
+  const byStatus: Record<TicketStatus, number> = {
+    OPEN: 0,
+    IN_PROGRESS: 0,
+    IN_REVIEW: 0,
+    RESOLVED: 0,
+    CLOSED: 0,
+    WAITING_CLIENT: 0,
+  };
   const byDay = Array.from({ length: range.days }, (_, i) => ({
     day: addDays(range.from, i),
     created: 0,
@@ -223,6 +245,7 @@ export function summarizeTickets(
       breached: breached.length,
       breachedOpen: breached.filter((t) => OPEN_STATUSES.includes(t.status)).length,
       onTime: withSla - breached.length,
+      closedByInactivity: tickets.filter(isInactivityClose).length,
       firstResponseMedianMinutes: medianMinutes(firstResponseMs(tickets)),
       resolutionMedianMinutes: medianMinutes(
         resolved.flatMap((t) => (t.resolvedAt ? [t.resolvedAt.getTime() - t.createdAt.getTime()] : [])),

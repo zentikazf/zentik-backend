@@ -8,6 +8,7 @@ import {
   clientNotificationEmail,
 } from '../../infrastructure/email/email-templates';
 import { PUSH_EVENT_CATALOG, PushEventType } from './push-events.constants';
+import { businessDateTime } from '../../common/utils/business-time';
 
 /**
  * Mapea el `type` de una Notification in-app al eventType del catalogo de notificaciones.
@@ -42,6 +43,42 @@ interface TeamContext {
 }
 
 type RecipientContext = ClientContext | TeamContext | null;
+
+/** esperando-cliente: los dos avisos al cliente de una espera. */
+export type TicketWaitingNoticeKind = 'reminder' | 'closed';
+
+/**
+ * Título y texto de los avisos de espera (TKWAIT-R7/R9). Los usan el mail
+ * (`sendTicketWaitingToClient`) y la notificación in-app del job, así que los dos dicen lo
+ * mismo. `closesOn` es el inicio del día hábil 5 de la espera; se muestra en hora de Paraguay.
+ */
+export function ticketWaitingNotice(params: {
+  kind: TicketWaitingNoticeKind;
+  ticketNumber: string | null;
+  ticketTitle: string;
+  closesOn?: Date;
+}): { title: string; body: string } {
+  // Un ticket histórico puede no tener número: el título queda sin "#".
+  const tag = params.ticketNumber ? ` #${params.ticketNumber}` : '';
+  if (params.kind === 'closed') {
+    return {
+      title: `Cerramos tu ticket${tag} por falta de respuesta`,
+      body: 'Si todavía necesitás ayuda, abrí un nuevo ticket desde el portal.',
+    };
+  }
+  const closing = params.closesOn ? ` Si no respondés, lo cerramos el ${closingDateLabel(params.closesOn)}.` : '';
+  return {
+    title: `Tu ticket${tag} espera tu respuesta`,
+    body: `Necesitamos tu respuesta para seguir con "${params.ticketTitle}".${closing}`,
+  };
+}
+
+/** Instante → 'DD/MM/YYYY a las HH:mm' en hora de Paraguay (sobre businessDateTime, sin ICU). */
+function closingDateLabel(instant: Date): string {
+  const [date, time] = businessDateTime(instant).split(' ');
+  const [year, month, day] = date.split('-');
+  return `${day}/${month}/${year} a las ${time}`;
+}
 
 @Injectable()
 export class NotificationEmailService {
@@ -83,6 +120,13 @@ export class NotificationEmailService {
     const eventType = NOTIFICATION_TYPE_TO_EVENT[notification.type];
     if (!eventType) {
       this.logger.debug(`${logPrefix} skip: tipo no mapeado a evento de email`);
+      return;
+    }
+
+    // esperando-cliente: la copia in-app de un aviso de espera no manda un segundo mail;
+    // el suyo ya salió por `sendTicketWaitingToClient`, sin mirar preferencias.
+    if (notification.data?.waitingNotice) {
+      this.logger.debug(`${logPrefix} skip: aviso de espera, el mail ya salió aparte`);
       return;
     }
 
@@ -206,6 +250,47 @@ export class NotificationEmailService {
     });
 
     await this.sendWithBranding(recipient, subject, html);
+  }
+
+  /**
+   * esperando-cliente (TKWAIT-R7/R9): el recordatorio o el aviso de cierre por inactividad
+   * de una espera. Mismo filtro de destinatario que `sendChatTicketReplyToClient`: solo
+   * manda si `recipientUserId` es cliente (los miembros del chat del ticket pasan todos por
+   * acá). A diferencia de los demás mails NO mira las preferencias: un cliente que apagó
+   * los mails de estado vería cerrarse su ticket sin aviso.
+   *
+   * Devuelve `true` si el destinatario es cliente, aunque el servicio de mail esté apagado:
+   * con eso quien llama decide la notificación in-app.
+   */
+  async sendTicketWaitingToClient(params: {
+    recipientUserId: string;
+    kind: TicketWaitingNoticeKind;
+    ticketNumber: string | null;
+    ticketTitle: string;
+    ticketId: string;
+    closesOn?: Date;
+  }): Promise<boolean> {
+    const recipient = await this.resolveRecipientContext(params.recipientUserId);
+    if (!recipient || recipient.kind !== 'client') return false;
+    if (!this.emailService.isEnabled) return true;
+
+    const { title, body } = ticketWaitingNotice(params);
+    const status = params.kind === 'closed' ? 'CLOSED' : 'WAITING_CLIENT';
+    const html = clientNotificationEmail({
+      organizationName: recipient.organizationName,
+      organizationLogo: recipient.organizationLogo,
+      clientName: recipient.userName,
+      contextLine: body,
+      statusBadge: { label: this.formatStatus(status), tone: this.statusTone(status) },
+      ctaPrimary:
+        params.kind === 'closed'
+          ? { label: 'Ir al portal', url: `${this.config.webUrl}/portal/tickets` }
+          : { label: 'Responder en el portal', url: `${this.config.webUrl}/portal/tickets/${params.ticketId}` },
+      preferencesUrl: `${this.config.webUrl}/portal/settings`,
+    });
+
+    await this.sendWithBranding(recipient, `[${recipient.organizationName}] ${title}`, html);
+    return true;
   }
 
   // ── Internos ──────────────────────────────────────────────────────────────
@@ -333,6 +418,7 @@ export class NotificationEmailService {
       IN_REVIEW: 'En revision',
       RESOLVED: 'Resuelto',
       CLOSED: 'Cerrado',
+      WAITING_CLIENT: 'Esperando al cliente',
     };
     return map[status] ?? status;
   }

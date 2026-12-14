@@ -663,6 +663,7 @@ export class NotificationListener {
       IN_REVIEW: 'En revision',
       RESOLVED: 'Resuelto',
       CLOSED: 'Cerrado',
+      WAITING_CLIENT: 'Esperando al cliente',
     };
 
     try {
@@ -690,6 +691,10 @@ export class NotificationListener {
 
       // No notificar al actor que disparo el cambio
       if (event.userId) targets.delete(event.userId);
+      // esperando-cliente (TKWAIT-R9): el cierre por inactividad ya mandó su propio aviso a
+      // estos usuarios; el genérico "Ticket actualizado … Cerrado" sería un duplicado.
+      const notified = event.metadata?.notifiedUserIds;
+      if (Array.isArray(notified)) for (const id of notified) targets.delete(id);
 
       await Promise.all(
         Array.from(targets).map((userId) =>

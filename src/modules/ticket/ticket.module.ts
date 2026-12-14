@@ -13,6 +13,9 @@ import { TaskHoursGuardModule } from '../task/task-hours-guard.module';
 import { TicketClassificationGuardModule } from './ticket-classification-guard.module';
 import { SlaModule } from '../sla/sla.module';
 import { ChatModule } from '../chat/chat.module';
+import { NotificationModule } from '../notification/notification.module';
+import { NotificationPushModule } from '../notification-push/notification-push.module';
+import { TicketWaitingCronService } from './ticket-waiting-cron.service';
 
 @Module({
   // ScheduleModule.forRoot() se movio a AppModule (#19 ALTO-2): debe ser unico y
@@ -36,6 +39,11 @@ import { ChatModule } from '../chat/chat.module';
     // rechazo. ChatModule solo importa PrismaModule + SessionValidityModule →
     // Ticket → Chat es acíclico (Chat no importa Ticket).
     ChatModule,
+    // esperando-cliente (T7): TicketWaitingCronService avisa al cliente con
+    // NotificationService (in-app) y NotificationEmailService (mail). Ninguno de los dos
+    // modulos importa TicketModule (Notification → Chat + NotificationPush) → sin ciclo.
+    NotificationModule,
+    NotificationPushModule,
   ],
   controllers: [TicketController],
   providers: [
@@ -44,6 +52,7 @@ import { ChatModule } from '../chat/chat.module';
     TicketSyncListener,
     TicketsGateway,
     SlaCronService,
+    TicketWaitingCronService,
   ],
   exports: [TicketService, TicketEventsService, TicketsGateway],
 })

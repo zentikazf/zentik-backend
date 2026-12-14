@@ -5,6 +5,7 @@ import { MessageService } from './chat.service';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { OutboxService } from '../sync/outbox.service';
+import { TicketEventsService } from '../ticket/ticket-events.service';
 import { AppException } from '../../common/filters/app-exception';
 import { SendMessageDto } from './dto/send-message.dto';
 
@@ -66,7 +67,7 @@ describe('MessageService — gate read-only chat en ticket RESOLVED (feature #11
     // mensaje como comentario de OSD). Mockeado — nada de esto toca la red.
     outbox = mockDeep<OutboxService>();
 
-    service = new MessageService(prisma, eventEmitter, storage, outbox);
+    service = new MessageService(prisma, eventEmitter, storage, outbox, mockDeep<TicketEventsService>());
 
     // ── Stubs del camino feliz (cuando el gate NO bloquea) ──────────
     prisma.message.create.mockResolvedValue({
@@ -192,7 +193,7 @@ describe('MessageService.create — encolado del chat al outbox OSD (#50 R2.1/R2
     storage = mockDeep<StorageService>();
     outbox = mockDeep<OutboxService>();
 
-    service = new MessageService(prisma, eventEmitter, storage, outbox);
+    service = new MessageService(prisma, eventEmitter, storage, outbox, mockDeep<TicketEventsService>());
 
     // El sender es miembro y es staff: los gates previos (membership #18 /
     // read-only #11) no son lo que se testea acá, tienen sus propios specs.
@@ -408,7 +409,7 @@ describe('MessageService.create — la tx se abre SOLO si hay algo que encolar (
     storage = mockDeep<StorageService>();
     outbox = mockDeep<OutboxService>();
 
-    service = new MessageService(prisma, eventEmitter, storage, outbox);
+    service = new MessageService(prisma, eventEmitter, storage, outbox, mockDeep<TicketEventsService>());
 
     // Gates previos en verde: miembro del canal + staff. Lo que se testea acá es
     // el ALCANCE de la tx, no los gates (tienen sus propios bloques más arriba y

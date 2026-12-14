@@ -20,10 +20,11 @@ import {
   TicketSlaShape,
 } from '../sla/sla.util';
 
-type TicketStatusActive = 'OPEN' | 'IN_PROGRESS' | 'IN_REVIEW' | 'RESOLVED';
+// esperando-cliente (TKWAIT-R22): los tickets en espera tienen su bucket en el desglose.
+type TicketStatusActive = 'OPEN' | 'IN_PROGRESS' | 'WAITING_CLIENT' | 'IN_REVIEW' | 'RESOLVED';
 type TicketCategoryActive = 'SUPPORT_REQUEST' | 'NEW_DEVELOPMENT';
 
-const ACTIVE_STATUSES: TicketStatusActive[] = ['OPEN', 'IN_PROGRESS', 'IN_REVIEW', 'RESOLVED'];
+const ACTIVE_STATUSES: TicketStatusActive[] = ['OPEN', 'IN_PROGRESS', 'WAITING_CLIENT', 'IN_REVIEW', 'RESOLVED'];
 const ACTIVE_CATEGORIES: TicketCategoryActive[] = ['SUPPORT_REQUEST', 'NEW_DEVELOPMENT'];
 
 export interface StatusBucket {
@@ -75,6 +76,7 @@ function emptyCategoryBlock(): CategoryBlock {
     byStatus: {
       OPEN: emptyStatusBucket(),
       IN_PROGRESS: emptyStatusBucket(),
+      WAITING_CLIENT: emptyStatusBucket(),
       IN_REVIEW: emptyStatusBucket(),
       RESOLVED: emptyStatusBucket(),
     },
@@ -597,8 +599,8 @@ export class DashboardService {
 
     // Acumuladores de overshoot por (category, status) y por category total.
     const overshootByBucket: Record<TicketCategoryActive, Record<TicketStatusActive, number[]>> = {
-      SUPPORT_REQUEST: { OPEN: [], IN_PROGRESS: [], IN_REVIEW: [], RESOLVED: [] },
-      NEW_DEVELOPMENT: { OPEN: [], IN_PROGRESS: [], IN_REVIEW: [], RESOLVED: [] },
+      SUPPORT_REQUEST: { OPEN: [], IN_PROGRESS: [], WAITING_CLIENT: [], IN_REVIEW: [], RESOLVED: [] },
+      NEW_DEVELOPMENT: { OPEN: [], IN_PROGRESS: [], WAITING_CLIENT: [], IN_REVIEW: [], RESOLVED: [] },
     };
     const overshootByCategory: Record<TicketCategoryActive, number[]> = {
       SUPPORT_REQUEST: [],
