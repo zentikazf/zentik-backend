@@ -205,6 +205,16 @@
         "email": "jf0981157235@gmail.com"
       },
       "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R18",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:07:03.349Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
     }
   ]
 }
