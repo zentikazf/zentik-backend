@@ -3,6 +3,8 @@ import { MulterModule } from '@nestjs/platform-express';
 import { FileController } from './file.controller';
 import { FileService } from './file.service';
 import { FilePermissionsService } from './file.permissions';
+import { DocumentFolderController } from './document-folder.controller';
+import { DocumentFolderService } from './document-folder.service';
 
 @Module({
   imports: [
@@ -10,8 +12,8 @@ import { FilePermissionsService } from './file.permissions';
       limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
     }),
   ],
-  controllers: [FileController],
-  providers: [FileService, FilePermissionsService],
+  controllers: [FileController, DocumentFolderController],
+  providers: [FileService, FilePermissionsService, DocumentFolderService],
   exports: [FileService, FilePermissionsService],
 })
 export class FileModule {}

@@ -1,0 +1,283 @@
+{
+  "feature": "documentos-carpetas",
+  "status": "closed",
+  "mode": "solo",
+  "branch": "feat/documentos-carpetas",
+  "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+  "engram_project": "zentik-backend",
+  "enforcement": "ci",
+  "checker_version": "0.1.0",
+  "created_at": "2026-12-14T17:50:13.778Z",
+  "approvals": [
+    {
+      "at": "2026-12-14T18:04:23.069Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "de6bcd60e5c139b22962d4c50fad8ad9084af510",
+      "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+      "scope": "full",
+      "files": {
+        "docs/specs/documentos-carpetas/requirements.md": {
+          "blob_sha256": "f0b828690ca7cd875a69d4298c4ae65c71e6c596c9d89293143e324a7486c1c3",
+          "normative_sha256": "c6b2c787ceb3afbdba4773afd1268dbb3a4de3efcfd38ccc39e95fe0a74e4124"
+        },
+        "docs/specs/documentos-carpetas/design.md": {
+          "blob_sha256": "f0393fd022fbb09b83f629509afd898c6f5cd5957df1a49e6d2ed26af3a0906b",
+          "normative_sha256": "2658b86ee7c02b86108fc9f00f2fe2e8fc1ae384c7d2a4aa95fa657711ac7b42"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    }
+  ],
+  "waivers": [
+    {
+      "row": "DOC-R1",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:01:55.728Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R2",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:02:06.470Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R3",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:02:20.610Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R4",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:02:51.041Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R5",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:03:02.263Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R6",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:03:15.327Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R7",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:03:27.302Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R8",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:03:36.539Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R9",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:03:54.862Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R10",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:04:08.736Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R11",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:04:18.416Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R12",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:05:36.930Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R13",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:05:49.359Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R14",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:06:01.922Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R15",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:06:26.002Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R16",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:06:34.446Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R17",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:06:45.693Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R18",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:07:03.349Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R19",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:07:18.062Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R20",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:07:39.312Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R22",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:08:02.096Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R23",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:08:16.235Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R24",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:08:32.055Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    },
+    {
+      "row": "DOC-R21",
+      "reason": "Unverified",
+      "at": "2026-12-15T16:40:57.661Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "842151d471cad69ce2bcdd9e1bd7c3e4c1c10964549286cfcf30b9ea01a34be7"
+    }
+  ],
+  "closed_at": "2026-12-15T16:54:12.118Z",
+  "closed_head": "34b93e9577d521b9bce29747aca89f5a882fd75c",
+  "archive_report": "Archive report: documentos-carpetas\nClosed: 2026-12-15 on branch feat/documentos-carpetas\nCapability: DOC (docs/specs/capabilities/doc.md)\nApprovals: 1, last 2026-12-14\nRows: DOC-R1 Waived: Unverified; DOC-R2 Waived: Unverified; DOC-R3 Waived: Unverified; DOC-R4 Waived: Unverified; DOC-R5 Waived: Unverified; DOC-R6 Waived: Unverified; DOC-R7 Waived: Unverified; DOC-R8 Waived: Unverified; DOC-R9 Waived: Unverified; DOC-R10 Waived: Unverified; DOC-R11 Waived: Unverified; DOC-R12 Waived: Unverified; DOC-R13 Waived: Unverified; DOC-R14 Waived: Unverified; DOC-R15 Waived: Unverified; DOC-R16 Waived: Unverified; DOC-R17 Waived: Unverified; DOC-R18 Waived: Unverified; DOC-R19 Waived: Unverified; DOC-R20 Waived: Unverified; DOC-R21 Waived: Unverified; DOC-R22 Waived: Unverified; DOC-R23 Waived: Unverified; DOC-R24 Waived: Unverified; DOC-R25 Met; DOC-R26 Met; DOC-R27 Met; DOC-R28 Met\nVerdict: PASS after 2 verifier run(s)\nChecks: approval current, evidence matches HEAD, rows closed (sdd.mjs close, checker 0.1.0)\nEnforcement: ci\nDocs: docs/specs/documentos-carpetas/requirements.md, design.md, verify.md\nCommits:\n  34b93e9 docs(sdd): veredicto PASS de la verificación 2 de documentos-carpetas\n  db9e1a6 docs(sdd): waive DOC-R21 in documentos-carpetas\n  fa8545f docs(sdd): waive DOC-R24 in documentos-carpetas\n  218ef66 docs(sdd): waive DOC-R23 in documentos-carpetas\n  e4a1460 docs(sdd): waive DOC-R22 in documentos-carpetas\n  b2e0b40 docs(sdd): waive DOC-R20 in documentos-carpetas\n  70af5f0 docs(sdd): waive DOC-R19 in documentos-carpetas\n  9c4e02f docs(sdd): waive DOC-R18 in documentos-carpetas\n  f495749 docs(sdd): waive DOC-R17 in documentos-carpetas\n  8b03907 docs(sdd): waive DOC-R16 in documentos-carpetas\n  7d62da5 docs(sdd): waive DOC-R15 in documentos-carpetas\n  852704d docs(sdd): waive DOC-R14 in documentos-carpetas\n  c9cc6e5 docs(sdd): waive DOC-R13 in documentos-carpetas\n  27a0183 docs(sdd): waive DOC-R12 in documentos-carpetas\n  b3b4bbb docs(sdd): waive DOC-R11 in documentos-carpetas\n  7c6c99c docs(sdd): waive DOC-R10 in documentos-carpetas\n  a387122 docs(sdd): waive DOC-R9 in documentos-carpetas\n  bfb35b6 docs(sdd): waive DOC-R8 in documentos-carpetas\n  52733e1 docs(sdd): waive DOC-R7 in documentos-carpetas\n  0341028 docs(sdd): waive DOC-R6 in documentos-carpetas\n  b91f54f docs(sdd): waive DOC-R5 in documentos-carpetas\n  034d413 docs(sdd): waive DOC-R4 in documentos-carpetas\n  1e08852 docs(sdd): waive DOC-R3 in documentos-carpetas\n  92aa93a docs(sdd): waive DOC-R2 in documentos-carpetas\n  73b960e docs(sdd): waive DOC-R1 in documentos-carpetas\n  455ec08 docs(odd): decisión 1B sobre el aviso de documento compartido en carpeta oculta\n  bd57c0d test(documentos): etiquetas correctas en tests de carpetas y veredicto de verify 1\n  fd04c0d test(documentos): DOC-R16, un documento sin carpeta queda en la raíz\n  3cbb2e3 docs(odd): ledger documentos-carpetas con la revisión de T4 y T5\n  38d2778 feat(documentos): el portal respeta las carpetas ocultas\nPending: merge to the default branch is the user's decision."
+}

@@ -15,6 +15,7 @@ import { AuditService } from '../audit/audit.service';
 import { calculateBusinessDeadline, parseBusinessDays } from '../sla/sla.util';
 import { generateTicketNumber, withTicketNumberRetry } from '../ticket/ticket.service';
 import { FileService } from '../file/file.service';
+import { visibleFolderIds } from '../file/document-folder-visibility';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { OutboxService } from '../sync/outbox.service';
 import { ClientBillingPdfService } from '../client-billing/client-billing-pdf.service';
@@ -1592,10 +1593,10 @@ export class PortalService {
   // PROJECT DOCUMENTS — vista del cliente
   // ============================================================================
 
-  async getProjectDocuments(userId: string, projectId: string) {
+  /** El proyecto debe ser del cliente del usuario; uno de otro cliente se trata como inexistente. */
+  private async getClientProject(userId: string, projectId: string) {
     const client = await this.getClientByUserId(userId);
 
-    // Verificar que el proyecto pertenezca al cliente
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, clientId: client.id },
       select: { id: true, name: true },
@@ -1603,6 +1604,11 @@ export class PortalService {
     if (!project) {
       throw new AppException('Proyecto no encontrado', 'PROJECT_NOT_FOUND', 404);
     }
+    return project;
+  }
+
+  async getProjectDocuments(userId: string, projectId: string) {
+    await this.getClientProject(userId, projectId);
 
     // Documentos del proyecto: visibles, head version (sin descendientes mas nuevos),
     // incluyendo eliminados (se muestran como "Eliminado")
@@ -1619,6 +1625,7 @@ export class PortalService {
         mimeType: true,
         size: true,
         parentFileId: true,
+        folderId: true,
         deletedAt: true,
         createdAt: true,
         updatedAt: true,
@@ -1631,8 +1638,11 @@ export class PortalService {
     // (el archivo que NO tiene otro archivo apuntandolo como parent)
     const parentIds = new Set(all.filter((f) => f.parentFileId).map((f) => f.parentFileId));
     const heads = all.filter((f) => !parentIds.has(f.id));
+    // La rama se mira sobre el head: si la última versión está en una carpeta oculta, la cadena
+    // entera queda fuera y no asoma una versión vieja.
+    const visible = await this.keepVisibleBranch(heads, { projectId });
 
-    return heads.map((f) => ({
+    return visible.map((f) => ({
       id: f.id,
       name: f.name,
       description: f.description,
@@ -1642,7 +1652,14 @@ export class PortalService {
       updatedAt: f.updatedAt,
       uploadedByName: f.uploadedBy?.name ?? null,
       deleted: f.deletedAt !== null,
+      folderId: f.folderId,
     }));
+  }
+
+  /** DOC-R20: carpetas de la rama visible de un proyecto del cliente, con su padre. */
+  async getProjectDocumentFolders(userId: string, projectId: string) {
+    await this.getClientProject(userId, projectId);
+    return this.listVisibleFolders({ projectId });
   }
 
   async downloadDocument(userId: string, fileId: string, req: Request, res: Response) {
@@ -1656,6 +1673,7 @@ export class PortalService {
         clientVisible: true,
         deletedAt: true,
         projectId: true,
+        folderId: true,
         project: { select: { clientId: true } },
       },
     });
@@ -1668,6 +1686,9 @@ export class PortalService {
     }
     if (!file.clientVisible) {
       throw new AppException('Documento no disponible', 'NOT_VISIBLE', 403);
+    }
+    if (file.folderId) {
+      await this.assertFolderInVisibleBranch(file.id, file.folderId, { projectId: file.projectId }, client.id);
     }
     if (file.deletedAt) {
       throw new AppException('Este documento fue eliminado', 'DOCUMENT_DELETED', 410);
@@ -1701,6 +1722,7 @@ export class PortalService {
         mimeType: true,
         size: true,
         parentFileId: true,
+        folderId: true,
         deletedAt: true,
         createdAt: true,
         updatedAt: true,
@@ -1713,8 +1735,9 @@ export class PortalService {
     // versionado incremental — esto es defensivo por si algun dato legacy aparece
     const parentIds = new Set(all.filter((f) => f.parentFileId).map((f) => f.parentFileId));
     const heads = all.filter((f) => !parentIds.has(f.id));
+    const visible = await this.keepVisibleBranch(heads, { clientId: client.id });
 
-    return heads.map((f) => ({
+    return visible.map((f) => ({
       id: f.id,
       name: f.name,
       description: f.description,
@@ -1724,7 +1747,14 @@ export class PortalService {
       updatedAt: f.updatedAt,
       uploadedByName: f.uploadedBy?.name ?? null,
       deleted: f.deletedAt !== null,
+      folderId: f.folderId,
     }));
+  }
+
+  /** DOC-R20: carpetas de la rama visible del cliente del usuario, con su padre. */
+  async getClientDocumentFolders(userId: string) {
+    const client = await this.getClientByUserId(userId);
+    return this.listVisibleFolders({ clientId: client.id });
   }
 
   async downloadClientDocument(userId: string, fileId: string, req: Request, res: Response) {
@@ -1738,6 +1768,7 @@ export class PortalService {
         clientId: true,
         clientVisible: true,
         deletedAt: true,
+        folderId: true,
       },
     });
 
@@ -1750,6 +1781,9 @@ export class PortalService {
     if (!file.clientVisible) {
       throw new AppException('Documento no disponible', 'NOT_VISIBLE', 403);
     }
+    if (file.folderId) {
+      await this.assertFolderInVisibleBranch(file.id, file.folderId, { clientId: file.clientId }, client.id);
+    }
     if (file.deletedAt) {
       throw new AppException('Este documento fue eliminado', 'DOCUMENT_DELETED', 410);
     }
@@ -1761,4 +1795,54 @@ export class PortalService {
     const url = await this.storage.getSignedUrl(file.key, 3600, file.id);
     return res.redirect(url);
   }
+
+  // ============================================================================
+  // DOCUMENT FOLDERS — rama visible en el portal (documentos-carpetas)
+  // ============================================================================
+
+  /** Carpetas no borradas de un árbol: las de un proyecto o las de un cliente. */
+  private loadDocumentFolders(tree: DocumentTreeOwner) {
+    return this.prisma.documentFolder.findMany({
+      where: { ...tree, deletedAt: null },
+      select: { id: true, name: true, parentId: true, clientVisible: true, deletedAt: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  /**
+   * DOC-R19: descarta los documentos fuera de la rama visible; los de la raíz quedan. Lee las
+   * carpetas solo si algún documento tiene carpeta, así un árbol sin carpetas hace las mismas
+   * consultas que antes.
+   */
+  private async keepVisibleBranch<T extends { folderId: string | null }>(
+    files: T[],
+    tree: DocumentTreeOwner,
+  ): Promise<T[]> {
+    if (!files.some((f) => f.folderId)) return files;
+    const visible = visibleFolderIds(await this.loadDocumentFolders(tree));
+    return files.filter((f) => !f.folderId || visible.has(f.folderId));
+  }
+
+  private async listVisibleFolders(tree: DocumentTreeOwner) {
+    const folders = await this.loadDocumentFolders(tree);
+    const visible = visibleFolderIds(folders);
+    return folders.filter((f) => visible.has(f.id)).map(({ id, name, parentId }) => ({ id, name, parentId }));
+  }
+
+  /** DOC-R21: un documento fuera de la rama visible recibe la misma respuesta que uno oculto. */
+  private async assertFolderInVisibleBranch(
+    fileId: string,
+    folderId: string,
+    tree: DocumentTreeOwner,
+    clientId: string,
+  ) {
+    const visible = visibleFolderIds(await this.loadDocumentFolders(tree));
+    if (!visible.has(folderId)) {
+      this.logger.warn(`Portal download rejected: document ${fileId} is in a hidden folder (client ${clientId})`);
+      throw new AppException('Documento no disponible', 'NOT_VISIBLE', 403);
+    }
+  }
 }
+
+/** Dueño de un árbol de documentos: un proyecto o un cliente. */
+type DocumentTreeOwner = { projectId: string } | { clientId: string };

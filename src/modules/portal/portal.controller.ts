@@ -243,6 +243,15 @@ export class PortalController {
     return this.portalService.getProjectDocuments(user.id, projectId);
   }
 
+  @Get('portal/projects/:projectId/document-folders')
+  @ApiOperation({ summary: 'Listar las carpetas del proyecto que el cliente puede ver' })
+  getProjectDocumentFolders(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('projectId') projectId: string,
+  ) {
+    return this.portalService.getProjectDocumentFolders(user.id, projectId);
+  }
+
   @Get('portal/documents/:fileId/download')
   @ApiOperation({ summary: 'Descargar un documento compartido (registra evento)' })
   downloadDocument(
@@ -260,6 +269,12 @@ export class PortalController {
   @ApiOperation({ summary: 'Documentos compartidos al cliente (no por proyecto)' })
   getClientDocuments(@CurrentUser() user: AuthenticatedUser) {
     return this.portalService.getClientDocuments(user.id);
+  }
+
+  @Get('portal/client-document-folders')
+  @ApiOperation({ summary: 'Carpetas de documentos del cliente que el cliente puede ver' })
+  getClientDocumentFolders(@CurrentUser() user: AuthenticatedUser) {
+    return this.portalService.getClientDocumentFolders(user.id);
   }
 
   @Get('portal/client-documents/:fileId/download')
