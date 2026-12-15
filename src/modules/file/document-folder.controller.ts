@@ -95,8 +95,9 @@ export class DocumentFolderController {
   }
 
   /** DOC-R4: misma regla que `ticket.controller.ts` (contadores) para separar al equipo del portal. */
+  /** DOC-R4. Sin organización en la sesión tampoco sigue: los filtros por `organizationId` quedarían vacíos (DOC-R6). */
   private assertTeam(user: AuthenticatedUser) {
-    if (user.clientId || !user.roleName || user.roleName === 'Cliente') {
+    if (user.clientId || !user.roleName || user.roleName === 'Cliente' || !user.organizationId) {
       throw new AppException('Las carpetas las gestiona solo el equipo', 'FORBIDDEN', 403);
     }
   }

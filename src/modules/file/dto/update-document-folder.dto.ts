@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional, IsString, ValidateIf } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString, ValidateIf } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 /**
@@ -21,6 +21,7 @@ export class UpdateDocumentFolderDto {
   })
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   parentId?: string | null;
 
   @ApiPropertyOptional({ description: 'Si el cliente ve la carpeta en el portal. Cambia solo esta carpeta.' })

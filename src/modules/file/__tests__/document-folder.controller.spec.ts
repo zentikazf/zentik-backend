@@ -28,7 +28,7 @@ describe('DocumentFolderController — rutas de carpetas', () => {
   const PROJECT = 'p1';
   const CLIENT = 'c1';
 
-  type Usuario = Pick<AuthenticatedUser, 'id' | 'clientId' | 'roleName'>;
+  type Usuario = Pick<AuthenticatedUser, 'id' | 'clientId' | 'roleName'> & { sinOrganizacion?: boolean };
   const CLIENTE: Usuario = { id: 'u-cliente', clientId: CLIENT, roleName: 'Cliente' };
   const PM: Usuario = { id: 'u-pm', clientId: null, roleName: 'Project Manager' };
   const DEV: Usuario = { id: 'u-dev', clientId: null, roleName: 'Developer' };
@@ -46,8 +46,8 @@ describe('DocumentFolderController — rutas de carpetas', () => {
         ...usuario,
         email: `${usuario.id}@test.local`,
         name: usuario.id,
-        organizationId: ORG,
-        organizationIds: [ORG],
+        organizationId: usuario.sinOrganizacion ? undefined : ORG,
+        organizationIds: usuario.sinOrganizacion ? [] : [ORG],
       };
       return true;
     },
@@ -152,6 +152,21 @@ describe('DocumentFolderController — rutas de carpetas', () => {
         const res = await llamar('post', `/projects/${PROJECT}/document-folders`, { name: 'Planos' }).expect(403);
         expect(res.body.error.message).toBe('Las carpetas las gestiona solo el equipo');
       }
+      expectNoWrites();
+    });
+  });
+
+  describe('[DOC-R6] una sesión sin organización no busca en ninguna', () => {
+    it.each(RUTAS)('[DOC-R6] %s → 403 sin consultar ni escribir', async (_n, metodo, url, body) => {
+      como({ ...PM, sinOrganizacion: true });
+
+      const res = await llamar(metodo, url, body).expect(403);
+
+      expect(res.body.error.message).toBe('Las carpetas las gestiona solo el equipo');
+      expect(prisma.project.findFirst).not.toHaveBeenCalled();
+      expect(prisma.client.findFirst).not.toHaveBeenCalled();
+      expect(prisma.documentFolder.findFirst).not.toHaveBeenCalled();
+      expect(prisma.documentFolder.findMany).not.toHaveBeenCalled();
       expectNoWrites();
     });
   });
@@ -291,6 +306,24 @@ describe('DocumentFolderController — rutas de carpetas', () => {
 
       expect(prisma.documentFolder.update.mock.calls[0][0].data).toEqual({ clientVisible: true });
       expect(res.body).toMatchObject({ id: 'f1', clientVisible: true });
+    });
+
+    it('[DOC-R7] un parentId vacío se rechaza con 400, al crear y al mover', async () => {
+      como(PM);
+
+      await llamar('post', `/projects/${PROJECT}/document-folders`, { name: 'Planos', parentId: '' }).expect(400);
+      await llamar('patch', '/document-folders/f1', { parentId: '' }).expect(400);
+
+      expectNoWrites();
+    });
+
+    it('PATCH sin ningún campo → 400 NO_CHANGES', async () => {
+      como(PM);
+
+      const res = await llamar('patch', '/document-folders/f1', {}).expect(400);
+
+      expect(res.body.error.code).toBe('NO_CHANGES');
+      expectNoWrites();
     });
 
     it('[DOC-R9] PATCH con name null se rechaza con 400', async () => {
