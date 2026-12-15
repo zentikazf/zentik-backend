@@ -183,6 +183,17 @@ describe('PortalService — carpetas de documentos en el portal', () => {
     expect((prisma.documentFolder.findMany.mock.calls[0][0] as any).where).toEqual({ clientId: CLIENT, deletedAt: null });
   });
 
+  it('[DOC-R16] un documento sin carpeta, como los que existían antes de las carpetas, se lista en la raíz aunque haya carpetas ocultas', async () => {
+    serveFiles([doc('dOld', null, { projectId: 'p1' }), doc('dH', 'pH', { projectId: 'p1' })]);
+    const project = await service.getProjectDocuments('user-1', 'p1');
+
+    serveFiles([doc('dOld', null, { clientId: CLIENT }), doc('dH', 'cH', { clientId: CLIENT })]);
+    const client = await service.getClientDocuments('user-1');
+
+    expect(project.map((d) => [d.id, d.folderId])).toEqual([['dOld', null]]);
+    expect(client.map((d) => [d.id, d.folderId])).toEqual([['dOld', null]]);
+  });
+
   it('[DOC-R19] un listado sin documentos en carpetas no consulta las carpetas', async () => {
     serveFiles([doc('dRoot', null, { projectId: 'p1' })]);
     await service.getProjectDocuments('user-1', 'p1');

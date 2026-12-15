@@ -219,6 +219,14 @@ describe('DocumentFolderService — documentos en el árbol', () => {
       expect(documentQuery).not.toHaveProperty('take');
     });
 
+    it('[DOC-R16] un documento sin carpeta, como los que existían antes de las carpetas, sale en la raíz del árbol del equipo', async () => {
+      const result = await service.listTree(PROJECT_TREE);
+
+      // La raíz es `folderId` null: el árbol no filtra por carpeta, así que los documentos viejos siguen en él.
+      expect(result.documents).toContainEqual({ id: 'd3', folderId: null });
+      expect(prisma.file.findMany.mock.calls[0][0]!.where).not.toHaveProperty('folderId');
+    });
+
     it('[DOC-R18] cada documento trae su carpeta', async () => {
       await service.listTree(PROJECT_TREE);
 
