@@ -12,6 +12,7 @@ type HeadVersion = {
   projectId: string | null;
   documentCategory: any;
   clientVisible: boolean;
+  folderId: string | null;
   version: number;
 };
 
@@ -29,6 +30,8 @@ export interface UploadFileParams {
   size: number;
   buffer: Buffer;
   category?: 'ATTACHMENT' | 'AVATAR' | 'LOGO' | 'DOCUMENT' | 'IMAGE' | 'OTHER';
+  /** documentos-carpetas DOC-R14: carpeta del árbol del documento, ya validada por el controller. Sin valor, va a la raíz. */
+  folderId?: string;
   /** @deprecated categories no longer used in UI, kept for backward compat */
   documentCategory?: 'SCOPE' | 'BUDGET' | 'MOCKUP' | 'DOCUMENTATION' | 'OTHER';
 }
@@ -44,7 +47,7 @@ export class FileService {
   ) {}
 
   async upload(params: UploadFileParams) {
-    const { organizationId, uploadedById, taskId, messageId, projectId, clientId, originalName, customName, description, mimeType, size, buffer, category, documentCategory } = params;
+    const { organizationId, uploadedById, taskId, messageId, projectId, clientId, folderId, originalName, customName, description, mimeType, size, buffer, category, documentCategory } = params;
 
     const ext = extname(originalName);
     const uniqueKey = `${organizationId}/${uuidv4()}${ext}`;
@@ -59,6 +62,7 @@ export class FileService {
         messageId: messageId || null,
         projectId: projectId || null,
         clientId: clientId || null,
+        folderId: folderId || null,
         name: customName?.trim() || originalName,
         originalName,
         description: description?.trim() || null,
@@ -282,6 +286,9 @@ export class FileService {
         // Heredar metadatos del head
         documentCategory: head.documentCategory,
         clientVisible: head.clientVisible,
+        // documentos-carpetas DOC-R15: toda la cadena comparte la carpeta; el portal lista la última
+        // versión, así que una versión fuera de la carpeta oculta se saltearía la regla (DOC-R19).
+        folderId: head.folderId,
         parentFileId: head.id,
         version: head.version + 1,
       },
@@ -301,7 +308,7 @@ export class FileService {
   private async findHeadVersion(fileId: string): Promise<HeadVersion | null> {
     let current: HeadVersion | null = await this.prisma.file.findUnique({
       where: { id: fileId },
-      select: { id: true, projectId: true, documentCategory: true, clientVisible: true, version: true },
+      select: { id: true, projectId: true, documentCategory: true, clientVisible: true, folderId: true, version: true },
     });
     if (!current) return null;
 
@@ -310,7 +317,7 @@ export class FileService {
       const child: HeadVersion | null = await this.prisma.file.findFirst({
         where: { parentFileId: current.id, deletedAt: null },
         orderBy: { version: 'desc' },
-        select: { id: true, projectId: true, documentCategory: true, clientVisible: true, version: true },
+        select: { id: true, projectId: true, documentCategory: true, clientVisible: true, folderId: true, version: true },
       });
       if (!child) break;
       current = child;

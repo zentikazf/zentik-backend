@@ -30,6 +30,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/request.interface';
 import { FileService } from './file.service';
 import { FilePermissionsService } from './file.permissions';
+import { DocumentFolderService } from './document-folder.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AppException, UnauthorizedException } from '../../common/filters/app-exception';
@@ -50,6 +51,7 @@ export class FileController {
     private readonly storage: StorageService,
     private readonly filePermissions: FilePermissionsService,
     private readonly prisma: PrismaService,
+    private readonly folders: DocumentFolderService,
   ) {}
 
   @Post('files/upload')
@@ -275,15 +277,23 @@ export class FileController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('title') title?: string,
     @Query('description') description?: string,
+    @Query('folderId') folderId?: string,
   ) {
+    const targetFolderId = this.parseFolderId(folderId);
     const allowed = await this.filePermissions.canManageProjectDocument(user.id, projectId);
     if (!allowed) {
       throw new ForbiddenException('No tenés permiso para subir documentos en este proyecto');
+    }
+    // DOC-R14 / DOC-R7: la carpeta tiene que ser del árbol de este proyecto. Sin carpeta no se consulta nada (DOC-R27).
+    if (targetFolderId) {
+      const tree = await this.folders.projectTree(projectId, user.organizationId!);
+      await this.folders.assertFolderInTree(targetFolderId, tree);
     }
     return this.fileService.upload({
       organizationId: user.organizationId!,
       uploadedById: user.id,
       projectId,
+      folderId: targetFolderId,
       originalName: file.originalname,
       customName: title,
       description,
@@ -422,6 +432,19 @@ export class FileController {
   // Multi-tenancy: validar que el cliente pertenezca a la org del JWT.
   // ============================================================================
 
+  /**
+   * DOC-R14: `folderId` de las subidas de documentos llega suelto por query, como `title` (ver
+   * ListFilesQueryDto), y el ValidationPipe global no valida un `@Query('x')` primitivo. Se valida
+   * acá como `parentId` en las carpetas: si viene, un texto no vacío; `?folderId=` o repetido → 400.
+   */
+  private parseFolderId(folderId: unknown): string | undefined {
+    if (folderId === undefined) return undefined;
+    if (typeof folderId !== 'string' || folderId === '') {
+      throw new AppException('folderId debe ser el id de una carpeta', 'BAD_REQUEST', 400, { folderId });
+    }
+    return folderId;
+  }
+
   private async assertClientBelongsToOrg(clientId: string, organizationId: string) {
     const client = await this.prisma.client.findFirst({
       where: { id: clientId, organizationId },
@@ -452,13 +475,21 @@ export class FileController {
     @Query('title') title?: string,
     @Query('description') description?: string,
     @Query('clientVisible') clientVisible?: string,
+    @Query('folderId') folderId?: string,
   ) {
+    const targetFolderId = this.parseFolderId(folderId);
     await this.assertClientBelongsToOrg(clientId, user.organizationId!);
+    // DOC-R14 / DOC-R7: la carpeta tiene que ser del árbol de este cliente. Sin carpeta no se consulta nada.
+    if (targetFolderId) {
+      const tree = await this.folders.clientTree(clientId, user.organizationId!);
+      await this.folders.assertFolderInTree(targetFolderId, tree);
+    }
 
     const created = await this.fileService.upload({
       organizationId: user.organizationId!,
       uploadedById: user.id,
       clientId,
+      folderId: targetFolderId,
       originalName: file.originalname,
       customName: title,
       description,
