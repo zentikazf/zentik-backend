@@ -84,6 +84,12 @@ describe('DocumentFolderController — rutas de carpetas', () => {
     fc: { id: 'fc', organizationId: ORG, projectId: null, clientId: CLIENT, parentId: null, name: 'Facturas', clientVisible: false },
   };
 
+  /** Documento `d1` del árbol del proyecto, `d2` del árbol del cliente (T4). */
+  const DOCS: Record<string, object> = {
+    d1: { id: 'd1', organizationId: ORG, projectId: PROJECT, clientId: null, folderId: null },
+    d2: { id: 'd2', organizationId: ORG, projectId: null, clientId: CLIENT, folderId: 'fc' },
+  };
+
   beforeEach(() => {
     jest.resetAllMocks();
 
@@ -98,6 +104,10 @@ describe('DocumentFolderController — rutas de carpetas', () => {
       Promise.resolve({ ...FOLDERS[args.where.id], ...args.data })) as never);
     prisma.documentFolder.count.mockResolvedValue(0 as never);
     prisma.file.count.mockResolvedValue(0 as never);
+    prisma.file.findFirst.mockImplementation(((args: { where: { id: string } }) => Promise.resolve(DOCS[args.where.id] ?? null)) as never);
+    prisma.file.findMany.mockResolvedValue([] as never);
+    prisma.file.update.mockImplementation(((args: { where: { id: string }; data: object }) =>
+      Promise.resolve({ ...DOCS[args.where.id], ...args.data })) as never);
 
     // `canManageProjectDocument`: nadie es responsable del proyecto; decide el rol en la org.
     prisma.project.findUnique.mockResolvedValue({ organizationId: ORG, responsibleId: 'otro' } as never);
@@ -110,6 +120,7 @@ describe('DocumentFolderController — rutas de carpetas', () => {
     expect(prisma.documentFolder.update).not.toHaveBeenCalled();
     expect(prisma.documentFolder.updateMany).not.toHaveBeenCalled();
     expect(prisma.documentFolder.delete).not.toHaveBeenCalled();
+    expect(prisma.file.update).not.toHaveBeenCalled();
     expect(prisma.file.updateMany).not.toHaveBeenCalled();
   }
 
@@ -121,6 +132,9 @@ describe('DocumentFolderController — rutas de carpetas', () => {
     ['POST   /clients/:clientId/document-folders', 'post', `/clients/${CLIENT}/document-folders`, { name: 'Facturas' }],
     ['PATCH  /document-folders/:folderId', 'patch', '/document-folders/f1', { name: 'Otro nombre' }],
     ['DELETE /document-folders/:folderId', 'delete', '/document-folders/f1', undefined],
+    ['GET    /projects/:projectId/document-tree', 'get', `/projects/${PROJECT}/document-tree`, undefined],
+    ['GET    /clients/:clientId/document-tree', 'get', `/clients/${CLIENT}/document-tree`, undefined],
+    ['PATCH  /documents/:fileId/folder', 'patch', '/documents/d1/folder', { folderId: 'f1' }],
   ];
 
   const llamar = (metodo: Ruta[1], url: string, body?: object) => {
@@ -140,6 +154,8 @@ describe('DocumentFolderController — rutas de carpetas', () => {
       expect(prisma.client.findFirst).not.toHaveBeenCalled();
       expect(prisma.documentFolder.findFirst).not.toHaveBeenCalled();
       expect(prisma.documentFolder.findMany).not.toHaveBeenCalled();
+      expect(prisma.file.findFirst).not.toHaveBeenCalled();
+      expect(prisma.file.findMany).not.toHaveBeenCalled();
       expectNoWrites();
     });
 
@@ -167,6 +183,8 @@ describe('DocumentFolderController — rutas de carpetas', () => {
       expect(prisma.client.findFirst).not.toHaveBeenCalled();
       expect(prisma.documentFolder.findFirst).not.toHaveBeenCalled();
       expect(prisma.documentFolder.findMany).not.toHaveBeenCalled();
+      expect(prisma.file.findFirst).not.toHaveBeenCalled();
+      expect(prisma.file.findMany).not.toHaveBeenCalled();
       expectNoWrites();
     });
   });
@@ -177,6 +195,7 @@ describe('DocumentFolderController — rutas de carpetas', () => {
       prisma.project.findFirst.mockResolvedValue(null as never);
       prisma.client.findFirst.mockResolvedValue(null as never);
       prisma.documentFolder.findFirst.mockResolvedValue(null as never);
+      prisma.file.findFirst.mockResolvedValue(null as never);
 
       await llamar(metodo, url, body).expect(404);
 
@@ -351,6 +370,91 @@ describe('DocumentFolderController — rutas de carpetas', () => {
 
       expect(res.body.error.code).toBe('FOLDER_NOT_EMPTY');
       expect(res.body.error.message).toBe('La carpeta tiene contenido. Mové o borrá lo que tiene adentro antes de borrarla.');
+      expectNoWrites();
+    });
+  });
+
+  describe('documentos en el árbol (T4)', () => {
+    it('[DOC-R15] PATCH /documents/:fileId/folder: un gestor mueve un documento del proyecto a una carpeta del proyecto → 200', async () => {
+      como(PM);
+      prisma.documentFolder.findMany.mockResolvedValue([{ id: 'f1', parentId: null, name: 'Planos' }] as never);
+
+      const res = await llamar('patch', '/documents/d1/folder', { folderId: 'f1' }).expect(200);
+
+      expect(prisma.file.findFirst.mock.calls[0][0]!.where).toMatchObject({ id: 'd1', organizationId: ORG, deletedAt: null });
+      expect(prisma.file.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.file.updateMany.mock.calls[0][0]).toEqual({ where: { id: { in: ['d1'] } }, data: { folderId: 'f1' } });
+      expect(res.body).toMatchObject({ id: 'd1', folderId: 'f1' });
+    });
+
+    it('[DOC-R15] PATCH /documents/:fileId/folder con folderId null lleva el documento a la raíz → 200', async () => {
+      como(DEV);
+
+      const res = await llamar('patch', '/documents/d2/folder', { folderId: null }).expect(200);
+
+      expect(prisma.file.updateMany.mock.calls[0][0]).toEqual({ where: { id: { in: ['d2'] } }, data: { folderId: null } });
+      expect(res.body).toMatchObject({ id: 'd2', folderId: null });
+      // Árbol de cliente: cualquier miembro del equipo de la org lo gestiona.
+      expect(prisma.project.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('[DOC-R15] un folderId vacío, ausente o que no es texto → 400 y no mueve nada', async () => {
+      como(PM);
+
+      await llamar('patch', '/documents/d1/folder', { folderId: '' }).expect(400);
+      await llamar('patch', '/documents/d1/folder', {}).expect(400);
+      await llamar('patch', '/documents/d1/folder', { folderId: 7 }).expect(400);
+
+      expect(prisma.file.findFirst).not.toHaveBeenCalled();
+      expectNoWrites();
+    });
+
+    it('[DOC-R5] un miembro del equipo que no gestiona el proyecto no mueve sus documentos → 403', async () => {
+      como(DEV);
+
+      const res = await llamar('patch', '/documents/d1/folder', { folderId: 'f1' }).expect(403);
+
+      expect(res.body.error.code).toBe('FORBIDDEN');
+      expect(prisma.project.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: PROJECT } }));
+      expectNoWrites();
+    });
+
+    it('[DOC-R7] mover un documento del proyecto a una carpeta del cliente → 400 FOLDER_OTHER_TREE y no mueve', async () => {
+      como(PM);
+
+      const res = await llamar('patch', '/documents/d1/folder', { folderId: 'fc' }).expect(400);
+
+      expect(res.body.error.code).toBe('FOLDER_OTHER_TREE');
+      expect(res.body.error.message).toBe('La carpeta no pertenece a este proyecto o cliente');
+      expectNoWrites();
+    });
+
+    it('[DOC-R18] GET /projects/:projectId/document-tree: cualquier miembro del equipo recibe carpetas y documentos → 200', async () => {
+      como(DEV);
+      const carpetas = [{ id: 'f1', parentId: null, name: 'Planos', clientVisible: false }];
+      const documentos = [{ id: 'd1', folderId: 'f1', name: 'plano.pdf' }];
+      prisma.documentFolder.findMany.mockResolvedValue(carpetas as never);
+      prisma.file.findMany.mockResolvedValue(documentos as never);
+
+      const res = await llamar('get', `/projects/${PROJECT}/document-tree`).expect(200);
+
+      expect(res.body).toEqual({ folders: carpetas, documents: documentos });
+      expect(prisma.project.findFirst.mock.calls[0][0]!.where).toEqual({ id: PROJECT, organizationId: ORG });
+      expect(prisma.file.findMany.mock.calls[0][0]!.where).toMatchObject({ organizationId: ORG, projectId: PROJECT, deletedAt: null, taskId: null });
+      expect(prisma.file.findMany.mock.calls[0][0]).not.toHaveProperty('take');
+      // Listar no cambia el árbol: no pregunta por el gestor.
+      expect(prisma.project.findUnique).not.toHaveBeenCalled();
+      expectNoWrites();
+    });
+
+    it('[DOC-R18] GET /clients/:clientId/document-tree devuelve el árbol del cliente → 200', async () => {
+      como(DEV);
+
+      const res = await llamar('get', `/clients/${CLIENT}/document-tree`).expect(200);
+
+      expect(res.body).toEqual({ folders: [], documents: [] });
+      expect(prisma.client.findFirst.mock.calls[0][0]!.where).toEqual({ id: CLIENT, organizationId: ORG });
+      expect(prisma.file.findMany.mock.calls[0][0]!.where).toMatchObject({ organizationId: ORG, clientId: CLIENT, deletedAt: null });
       expectNoWrites();
     });
   });

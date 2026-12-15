@@ -8,17 +8,19 @@ import { DocumentFolderService, DocumentTree } from './document-folder.service';
 import { FilePermissionsService } from './file.permissions';
 import { CreateDocumentFolderDto } from './dto/create-document-folder.dto';
 import { UpdateDocumentFolderDto } from './dto/update-document-folder.dto';
+import { MoveDocumentFolderDto } from './dto/move-document-folder.dto';
 
 /**
- * documentos-carpetas: rutas de carpetas del equipo.
+ * documentos-carpetas: rutas de carpetas del equipo (carpetas, mover un documento de carpeta y
+ * el árbol completo).
  *
  * Cada ruta chequea, en este orden:
  *   1. equipo (DOC-R4): un usuario cliente recibe 403 antes de consultar nada;
- *   2. organización (DOC-R6): el proyecto, cliente o carpeta tiene que ser de la org del usuario,
- *      si no 404 (sin revelar si existe en otra);
+ *   2. organización (DOC-R6): el proyecto, cliente, carpeta o documento tiene que ser de la org del
+ *      usuario, si no 404 (sin revelar si existe en otra);
  *   3. gestor (DOC-R5), solo en las rutas que cambian el árbol: en un proyecto,
  *      `canManageProjectDocument`; en un cliente, cualquier miembro del equipo de su org, que ya
- *      quedó probado con 1 y 2. Listar las carpetas lo puede cualquier miembro del equipo.
+ *      quedó probado con 1 y 2. Listar las carpetas o el árbol lo puede cualquier miembro del equipo.
  */
 @ApiTags('Document folders')
 @ApiBearerAuth()
@@ -94,8 +96,39 @@ export class DocumentFolderController {
     return this.folders.softDelete(folder, user.id);
   }
 
-  /** DOC-R4: misma regla que `ticket.controller.ts` (contadores) para separar al equipo del portal. */
-  /** DOC-R4. Sin organización en la sesión tampoco sigue: los filtros por `organizationId` quedarían vacíos (DOC-R6). */
+  @Patch('documents/:fileId/folder')
+  @ApiOperation({ summary: 'Mover un documento a una carpeta de su árbol (folderId null = raíz)' })
+  async moveDocument(
+    @Param('fileId') fileId: string,
+    @Body() dto: MoveDocumentFolderDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    this.assertTeam(user);
+    const document = await this.folders.findDocumentInOrg(fileId, user.organizationId!);
+    await this.assertManager(user, document);
+    return this.folders.moveDocument(document, dto.folderId, user.id);
+  }
+
+  @Get('projects/:projectId/document-tree')
+  @ApiOperation({ summary: 'Árbol completo de documentos de un proyecto: carpetas y documentos, sin límite de filas' })
+  async projectDocumentTree(@Param('projectId') projectId: string, @CurrentUser() user: AuthenticatedUser) {
+    this.assertTeam(user);
+    const tree = await this.folders.projectTree(projectId, user.organizationId!);
+    return this.folders.listTree(tree);
+  }
+
+  @Get('clients/:clientId/document-tree')
+  @ApiOperation({ summary: 'Árbol completo de documentos de un cliente: carpetas y documentos, sin límite de filas' })
+  async clientDocumentTree(@Param('clientId') clientId: string, @CurrentUser() user: AuthenticatedUser) {
+    this.assertTeam(user);
+    const tree = await this.folders.clientTree(clientId, user.organizationId!);
+    return this.folders.listTree(tree);
+  }
+
+  /**
+   * DOC-R4: misma regla que `ticket.controller.ts` (contadores) para separar al equipo del portal.
+   * Sin organización en la sesión tampoco sigue: los filtros por `organizationId` quedarían vacíos (DOC-R6).
+   */
   private assertTeam(user: AuthenticatedUser) {
     if (user.clientId || !user.roleName || user.roleName === 'Cliente' || !user.organizationId) {
       throw new AppException('Las carpetas las gestiona solo el equipo', 'FORBIDDEN', 403);
