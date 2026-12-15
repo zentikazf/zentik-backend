@@ -3,12 +3,12 @@
 <!-- Written by sdd.mjs evidence. /cto-flow:verify fills ## Verdict. Never edit the matrix by hand. -->
 
 Code-fingerprint: 842151d471cad69ce2bcdd9e1bd7c3e4c1c10964549286cfcf30b9ea01a34be7
-HEAD: fa8545fc8ee93d4619d80affb0c635acd9856d05
+HEAD: db9e1a608e223f7be77e2f3b9b176ef6c3de6b81
 Base-SHA: 9d51f0d923f3499052faa07edea1a1326b73ea24
 Spec-commit: de6bcd60e5c139b22962d4c50fad8ad9084af510
-Generated: 2026-12-15T15:11:44.591Z
+Generated: 2026-12-15T16:46:45.750Z
 
-| ID | S# | tests | result @fa8545f vs base 9d51f0d | file:line | Status |
+| ID | S# | tests | result @db9e1a6 vs base 9d51f0d | file:line | Status |
 |---|---|---|---|---|---|
 | DOC-R1 | S1, S3, S4, S7 | DocumentFolderController — rutas de carpetas crear carpetas [DOC-R1] un gestor del proyecto crea una carpeta en la raíz del proyecto → 201; DocumentFolderController — rutas de carpetas crear carpetas [DOC-R1] un gestor del proyecto crea una carpeta debajo de un padre del mismo proyecto → 201; DocumentFolderService create [DOC-R1] guarda la carpeta en la raíz del árbol del proyecto cuando no hay padre; DocumentFolderService create [DOC-R1] guarda la carpeta debajo del padre indicado, en el árbol del proyecto | HEAD 4/4 pass; base 0/4 pass | src/modules/file/__tests__/document-folder.controller.spec.ts:259 | Waived: Unverified |
 | DOC-R2 | S1, S3, S4, S6 | DocumentFolderController — rutas de carpetas crear carpetas [DOC-R2] cualquier miembro del equipo crea una carpeta en el árbol de un cliente de su org → 201; DocumentFolderService create [DOC-R2] guarda la carpeta en el árbol del cliente, en la raíz o debajo del padre | HEAD 2/2 pass; base 0/2 pass | src/modules/file/__tests__/document-folder.controller.spec.ts:286 | Waived: Unverified |
@@ -64,8 +64,6 @@ Generated: 2026-12-15T15:11:44.591Z
 - NotificationListener — ticket.updated status label [TKWAIT-R1] a ticket moved to WAITING_CLIENT notifies "Esperando al cliente"
 - NotificationListener — ticket.updated after a close for inactivity [TKWAIT-R9] the generic status notice skips the users that already got the close notice
 - NotificationListener — ticket.updated after a close for inactivity [TKWAIT-R9] preserve: a staff cancel still notifies the client owner and the assignee
-- DashboardService — días de Paraguay (#77 R3.1) desglose de tickets [TKWAIT-R22] los tickets en espera se cuentan en byStatus.WAITING_CLIENT y en el total de su categoría
-- TicketService.getTicketsSummary — consultas del resumen de Soporte (BC3) [TKWAIT-R11] reads closeReason, so a ticket closed for client inactivity is left out of the SLA counts and counted in closedByInactivity
 - MessageService.create — client reply on a waiting ticket (TKWAIT) [TKWAIT-R6] a client message on a WAITING_CLIENT ticket claims it back to IN_PROGRESS before the message is saved
 - MessageService.create — client reply on a waiting ticket (TKWAIT) [TKWAIT-R6] a message from the client account owner on a WAITING_CLIENT ticket also claims it back to IN_PROGRESS
 - MessageService.create — client reply on a waiting ticket (TKWAIT) [TKWAIT-R18] the status change of a client reply writes a SYSTEM STATUS_CHANGE event and emits ticket.updated after commit
@@ -74,6 +72,7 @@ Generated: 2026-12-15T15:11:44.591Z
 - MessageService.create — client reply on a waiting ticket (TKWAIT) [TKWAIT-R15] if the claim loses and the ticket is now CLOSED, the message is rejected and nothing is written
 - MessageService.create — client reply on a waiting ticket (TKWAIT) [TKWAIT-R15] if the claim loses because staff already moved the ticket, the message is saved with no status change
 - MessageService.create — client reply on a waiting ticket (TKWAIT) [TKWAIT-R10] a client message on a ticket closed for client inactivity is rejected as read-only
+- TicketService.getTicketsSummary — consultas del resumen de Soporte (BC3) [TKWAIT-R11] reads closeReason, so a ticket closed for client inactivity is left out of the SLA counts and counted in closedByInactivity
 - TicketService — waiting on the client (TKWAIT) [TKWAIT-R1] [TKWAIT-R13] staff moves a OPEN ticket to WAITING_CLIENT: saves the status and starts a fresh wait
 - TicketService — waiting on the client (TKWAIT) [TKWAIT-R1] [TKWAIT-R13] staff moves a IN_PROGRESS ticket to WAITING_CLIENT: saves the status and starts a fresh wait
 - TicketService — waiting on the client (TKWAIT) [TKWAIT-R2] WAITING_CLIENT requested from RESOLVED is rejected with the forbidden-transition error
@@ -90,13 +89,7 @@ Generated: 2026-12-15T15:11:44.591Z
 - TicketService — waiting on the client (TKWAIT) [TKWAIT-R17] a kanban move out of WAITING_CLIENT of a ticket outside the Onnix scope queues nothing
 - TicketService — waiting on the client (TKWAIT) [TKWAIT-R1] reordering a waiting ticket's card in the In progress column keeps the wait
 - PATCH /tickets/:ticketId body (TKWAIT) [TKWAIT-R1] accepts WAITING_CLIENT as the new status
-- NotificationEmailService — ticket status badge [TKWAIT-R1] a chat reply on a waiting ticket shows the status "Esperando al cliente"
-- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R7] the reminder email reaches a client recipient with its title and the closing date, ignoring preferences
-- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R9] the close email reads "Si todavía necesitás ayuda, abrí un nuevo ticket desde el portal."
-- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R7] a staff member of the chat is not a client recipient: no email
-- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R7] the in-app copy of a waiting notice sends no second email
-- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R7] preserve: any other status notice still emails a client who opted in
-- OnnixMappingService resolveStatusSlug — R21 [TKWAIT-R17] maps WAITING_CLIENT to en_proceso until Onnix has a waiting status
+- DashboardService — días de Paraguay (#77 R3.1) desglose de tickets [TKWAIT-R22] los tickets en espera se cuentan en byStatus.WAITING_CLIENT y en el total de su categoría
 - ClientService.changeStatus — tickets waiting on the client (TKWAIT) [TKWAIT-R16] re-enabling a client keeps its tickets closed for client inactivity in CLOSED
 - ClientService.changeStatus — tickets waiting on the client (TKWAIT) [TKWAIT-R16] disabling a client also closes its waiting tickets and ends the wait (assumption: no reminders to a disabled client)
 - ClientService.changeStatus — tickets waiting on the client (TKWAIT) [TKWAIT-R16] re-enabling restores a ticket closed while waiting to WAITING_CLIENT with a fresh wait
@@ -105,6 +98,13 @@ Generated: 2026-12-15T15:11:44.591Z
 - ClientService.changeStatus — tickets waiting on the client (TKWAIT) [TKWAIT-R16] preserve: disabling and re-enabling a client handles an OPEN ticket exactly as before
 - SlaCronService — waiting on the client (TKWAIT) [TKWAIT-R4] a WAITING_CLIENT ticket keeps its breach flags and gets no warning, even past its deadlines
 - SlaCronService — waiting on the client (TKWAIT) [TKWAIT-R19] OPEN and IN_PROGRESS tickets still get their breaches and the 80% warning
+- OnnixMappingService resolveStatusSlug — R21 [TKWAIT-R17] maps WAITING_CLIENT to en_proceso until Onnix has a waiting status
+- NotificationEmailService — ticket status badge [TKWAIT-R1] a chat reply on a waiting ticket shows the status "Esperando al cliente"
+- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R7] the reminder email reaches a client recipient with its title and the closing date, ignoring preferences
+- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R9] the close email reads "Si todavía necesitás ayuda, abrí un nuevo ticket desde el portal."
+- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R7] a staff member of the chat is not a client recipient: no email
+- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R7] the in-app copy of a waiting notice sends no second email
+- NotificationEmailService — waiting-on-the-client notices (TKWAIT) [TKWAIT-R7] preserve: any other status notice still emails a client who opted in
 - businessMinutesBetween — minutos hábiles de una espera [TKWAIT-R5] dentro de la misma jornada: lun 10:00 → lun 12:00 = 120
 - businessMinutesBetween — minutos hábiles de una espera [TKWAIT-R5] cruza noche y fin de semana: vie 16:30 → lun 09:30 = 120
 - businessMinutesBetween — minutos hábiles de una espera [TKWAIT-R5] saltea el feriado: mar 16:00 → jue 09:00 con miércoles feriado = 120
@@ -127,6 +127,81 @@ Generated: 2026-12-15T15:11:44.591Z
 - 1883 test case(s) at base
 
 ## Verdict
-Verdict: pending
+Verdict: PASS
 Evidence: 842151d471cad69ce2bcdd9e1bd7c3e4c1c10964549286cfcf30b9ea01a34be7
-Runs: 1
+Runs: 2
+
+Verdict: PASS
+Evidence: 842151d471cad69ce2bcdd9e1bd7c3e4c1c10964549286cfcf30b9ea01a34be7
+
+All 28 rows are Met or Waived, I agree with each one, and I found no blockers. 24 of the rows are Waived, so this PASS rests on my own review of the code and tests at HEAD, not on rows the matrix marks Met. Advisory 1 explains why the waivers themselves are weak evidence.
+
+Rows:
+| ID | Matrix | Verifier | Note |
+|---|---|---|---|
+| DOC-R1 | Waived | agree | The project route checks team, then org, then manager. Create writes projectId and parentId (null means root) with a trimmed name. The HTTP and service tests assert the exact create payload. |
+| DOC-R2 | Waived | agree | The client route writes into the clientId tree, at the root or under a parent. Any team member of the org may do it. Tests assert the exact payload. |
+| DOC-R3 | Waived | agree | `create` hard-codes `clientVisible: false`, and the column defaults to false. The test asserts it. |
+| DOC-R4 | Waived | agree | `assertTeam` runs first in all 9 routes and returns 403 FORBIDDEN with the exact message. Tests assert there are no reads and no writes (one nuance in Advisory 2). |
+| DOC-R5 | Waived | agree | `canManageProjectDocument` guards create, update and delete of project folders and moving a project document. Listing stays open. Each write route is tested with a Developer. |
+| DOC-R6 | Waived | agree | `projectTree`, `clientTree`, `findInOrg`, `findDocumentInOrg` and `assertInTree` all filter by the session org and return 404 before the manager check. Tested per route and in the service. |
+| DOC-R7 | Waived | agree | `assertInTree` returns 400 FOLDER_OTHER_TREE with the exact message for a folder in another tree of the same org, and 404 for another org. This covers create, folder move, document move and both uploads. |
+| DOC-R8 | Waived | agree | `assertNameFree` trims and lowercases, compares only non-deleted siblings and skips the folder itself. It returns 409 FOLDER_NAME_TAKEN with the exact message on create and rename (also on move). |
+| DOC-R9 | Waived | agree | `normalizeName` returns 400 for a name that is empty after trimming or over 120 characters. The DTOs return 400 for a missing or null name. The 120/121 boundary is tested. |
+| DOC-R10 | Waived | agree | Create rejects when the parent's level + 1 > 5. Move rejects when the destination level + subtree height > 5. Both return 400 FOLDER_TOO_DEEP with the exact message. Boundaries at 5 and 6 are tested. |
+| DOC-R11 | Waived | agree | Rename writes only `{name}`. The test asserts that exact data and no other writes. |
+| DOC-R12 | Waived | agree | Move writes only `{parentId}` (null means root). Subfolders and documents keep their links. Tested over HTTP and in the service. |
+| DOC-R13 | Waived | agree | `isSelfOrDescendant` walks up from the destination and returns 400 FOLDER_CYCLE with the exact message. Both the self and descendant cases are tested. |
+| DOC-R14 | Waived | agree | Both upload routes validate `folderId`, check that it is in the same tree, and pass it to `FileService.upload`. Tests assert `file.create` data with that `folderId`. |
+| DOC-R15 | Waived | agree | `PATCH /documents/:fileId/folder` sets `folderId` (null means root) across the whole version chain in one `updateMany`. `createVersion` inherits the folder. |
+| DOC-R16 | Waived | agree | `folder_id` is nullable with no backfill. The portal keeps documents with a null `folderId`, and the team tree does not filter by folder. |
+| DOC-R17 | Waived | agree | The update writes only `{clientVisible}`, with no updates to child folders or documents. Both directions are tested. |
+| DOC-R18 | Waived | agree | `listTree` returns non-deleted folders with id, name, parentId and clientVisible, and non-deleted documents with folderId. Task, chat and comment files are excluded, and there is no take/skip. |
+| DOC-R19 | Waived | agree | `visibleFolderIds` fails closed on hidden, deleted, missing-parent and cyclic folders. Both portal listings filter by the visible branch. The fixture shows visible documents under a hidden ancestor being omitted. |
+| DOC-R20 | Waived | agree | New portal routes return the visible-branch folders as `{id, name, parentId}`, and the listings now include `folderId` (see Advisory 5 on the response shape). |
+| DOC-R21 | Waived | agree | Both portal downloads call `assertFolderInVisibleBranch` after the `clientVisible` check and return the same 403 NOT_VISIBLE "Documento no disponible". No signed URL, redirect or download record is produced. |
+| DOC-R22 | Waived | agree | The listing query keeps the `clientVisible: true` filter. Tested with a visible folder containing a non-visible document. |
+| DOC-R23 | Waived | agree | `softDelete` sets `deletedAt` and `deletedById`. Every folder read (team list, team tree, portal) filters `deletedAt: null`. |
+| DOC-R24 | Waived | agree | It counts non-deleted subfolders and files and returns 409 FOLDER_NOT_EMPTY with the exact message, writing nothing. |
+| DOC-R25 | Met | agree | The preserve test passes at base and HEAD. It pins the listing shape and the filter `{projectId, clientVisible: true}`. |
+| DOC-R26 | Met | agree | Pins 403 NOT_VISIBLE for both project and client downloads, with no redirect and no download record, at base and HEAD. |
+| DOC-R27 | Met | agree | Calls the real FileModule handler and pins projectId, category DOCUMENT and the other saved fields, at base and HEAD. |
+| DOC-R28 | Met | agree | Pins the client listing result and the filter `{clientId, clientVisible: true}`, at base and HEAD. |
+
+S#:
+| S# | Requirements | Verdict | Note |
+|---|---|---|---|
+| S1 | DOC-R1, DOC-R2, DOC-R14, DOC-R15 | met | Folders can be created, and documents can be uploaded into or moved between them. |
+| S2 | DOC-R18, DOC-R20 | met | The team gets the full tree route, and the portal gets the visible folders plus `folderId` on each document. The UI is not in this repo. |
+| S3 | DOC-R1, DOC-R2, DOC-R4, DOC-R17, DOC-R20 | met | Only the team can manage folders, and each folder has its own visibility mark that the portal respects. |
+| S4 | DOC-R1, DOC-R2, DOC-R12 | met | Folders form a tree (parentId, up to 5 levels) and can be moved within it. |
+| S5 | DOC-R19, DOC-R21 | met | "la carpeta oculta esconda todo lo que tiene adentro" is applied to portal listings and downloads. Advisory 3 covers a possible leak through a notification. |
+| S6 | DOC-R2, DOC-R14 | met | Client trees support several folders, nested folders, and uploads into them. |
+| S7 | DOC-R1, DOC-R14 | met | Project documents get the same folder rules. |
+| S8 | DOC-R4, DOC-R21 | met | Folder routes return 403 to client users, and the portal applies the hidden-folder rule to both listing and download. The existing file routes stay as the accepted residual risk. |
+
+Blockers:
+none
+
+Advisories:
+1. Of the 24 waivers (reason "Unverified"), 23 (DOC-R1 to R20 and R22 to R24) were recorded against code_fingerprint f0261ef7…, not the current 842151d4…. Only the DOC-R21 waiver matches HEAD. I reviewed those 23 rows against HEAD and agree with them, but the waiver records do not cover the current code. Every behavioral row rests on a waiver, not on Met.
+2. In `/src/modules/file/document-folder.controller.ts:132` the team check (DOC-R4) and org check (DOC-R6) run inside the handlers, after the global ValidationPipe. So a client user who sends a malformed body gets 400 instead of 403 "Las carpetas las gestiona solo el equipo". Examples: `POST /projects/:id/document-folders` with `{}`, or `PATCH /documents/:id/folder` with `{}`. Nothing is written either way.
+3. `/src/modules/file/file.service.ts:227` (`toggleVisibility`) still emits `document.shared` with the file name when a project document inside a hidden folder is marked visible. The listener is not in the diff, so I cannot confirm whether the client gets notified. If it does, the hidden folder no longer hides that document (S5).
+4. The checks for name uniqueness (DOC-R8), cycles (DOC-R13), depth (DOC-R10) and empty folder (DOC-R24) read the tree and then write, with no DB constraint or lock. Concurrent requests could create duplicate sibling names, an A↔B cycle, or a child under a folder that was just deleted. The portal stays safe in those cases because `visibleFolderIds` drops cycles and orphans.
+5. DOC-R20 is served by two separate portal routes (`portal/projects/:projectId/document-folders`, `portal/client-document-folders`), while the document listings only add `folderId`. The listing response does not include the folders itself. This is fine if it matches the approved design, which is not in the input.
+6. The operational steps promised in risk items 1 and 2 cannot be checked from the diff: running `prisma migrate dev` plus the full suite locally, the prepared rollback SQL in the ledger, the manual test with a client user, and the pre-revert query for visible documents in hidden branches. The migration itself matches section 1: additive, nullable `folder_id`, FK `ON DELETE SET NULL`, index, no data rewrite.
+7. Every test uses a mocked Prisma, so nothing runs the migration or real SQL (for example the `parent_id` ON DELETE RESTRICT FK during a project or client cascade delete). Mutation testing is not configured.
+8. In `/src/modules/file/file.controller.ts:282` and `:480`, `parseFolderId` runs before the permission checks. A non-manager who sends an empty `?folderId=` gets 400 instead of the usual 403.
+9. `POST /clients/:clientId/documents` now accepts `folderId` and still has no role check. A client user calling the API directly could put a document into a folder of a client tree in their org. This falls within the residual risk accepted under S8 for existing file routes.
+10. The `orphan_tests` are TKWAIT-* tests from another feature that this diff does not touch. `removed_id_tests`, `probes`, `lint_flags` and `base_run_notes` are all empty, and the diff is not truncated.
+
+Main files reviewed:
+- /src/modules/file/document-folder.controller.ts
+- /src/modules/file/document-folder.service.ts
+- /src/modules/file/document-folder-visibility.ts
+- /src/modules/file/file.controller.ts
+- /src/modules/file/file.service.ts
+- /src/modules/portal/portal.service.ts
+- /prisma/migrations/20261214192127_document_folders/migration.sql
+
+(All paths are under c:\Users\cfarias\Documents\zentikk\zentik-backend.)
