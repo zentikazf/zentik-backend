@@ -172,8 +172,10 @@ describe('DocumentFolderController — rutas de carpetas', () => {
     });
   });
 
-  describe('[DOC-R6] una sesión sin organización no busca en ninguna', () => {
-    it.each(RUTAS)('[DOC-R6] %s → 403 sin consultar ni escribir', async (_n, metodo, url, body) => {
+  // Sin etiqueta: no es la regla de DOC-R6 (404 para otra organización) sino la defensa que evita
+  // que, sin organización en la sesión, los filtros por `organizationId` queden vacíos.
+  describe('una sesión sin organización no busca en ninguna', () => {
+    it.each(RUTAS)('%s → 403 sin consultar ni escribir', async (_n, metodo, url, body) => {
       como({ ...PM, sinOrganizacion: true });
 
       const res = await llamar(metodo, url, body).expect(403);
@@ -327,7 +329,7 @@ describe('DocumentFolderController — rutas de carpetas', () => {
       expect(res.body).toMatchObject({ id: 'f1', clientVisible: true });
     });
 
-    it('[DOC-R7] un parentId vacío se rechaza con 400, al crear y al mover', async () => {
+    it('un parentId vacío se rechaza con 400, al crear y al mover', async () => {
       como(PM);
 
       await llamar('post', `/projects/${PROJECT}/document-folders`, { name: 'Planos', parentId: '' }).expect(400);
