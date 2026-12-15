@@ -35,5 +35,16 @@
       }
     }
   ],
-  "waivers": []
+  "waivers": [
+    {
+      "row": "DOC-R1",
+      "reason": "Unverified",
+      "at": "2026-12-15T15:01:55.728Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "f0261ef787eb5dabd0a0ebe17adc0ab759420390f67e43ad794271b4beb2c1fa"
+    }
+  ]
 }
