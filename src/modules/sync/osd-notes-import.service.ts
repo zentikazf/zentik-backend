@@ -139,38 +139,43 @@ export class OsdNotesImportService {
     counts: ImportCounts,
     traceId: string,
   ): Promise<void> {
-    // OSD PRIMERO, los reclamos DESPUES (mismo orden que `findUnclaimedComment`, #51 FIX 2): lo que Zentik postee
-    // mientras se lee OSD ya figura como reclamado, o todavia en vuelo, cuando se miran los reclamos.
+    // OSD PRIMERO, despues las filas en vuelo y recien ahi los reclamos (mismo criterio que `findUnclaimedComment`,
+    // #51 FIX 2): lo que Zentik postee mientras se lee OSD ya figura en vuelo o reclamado cuando se mira la base.
     // OSDN-R16: la lista completa o nada; al tope de paginas lanza y el ticket cuenta como fallido.
     const remote = await this.onnix.listComments(code, traceId, { complete: true });
     const internal = remote.filter((c) => c.is_internal === true); // OSDN-R6
     counts.skippedPublic += remote.length - internal.length;
     if (internal.length === 0) return;
 
-    const claims = await this.outbox.getCommentClaimState(ticketId);
-    const openRows = await this.prisma.outboxEvent.findMany({
-      where: {
-        aggregateId: ticketId,
-        eventType: 'COMMENT_ADDED',
-        OR: [
-          { status: { in: ['pending', 'in_flight'] } },
-          // Las filas sin ancla solo importan para OSDN-R10.
-          ...(claims.unanchored > 0
-            ? [{ status: 'synced', OR: [{ externalId: null }, { externalId: '' }] }]
-            : []),
-        ],
-      },
-      select: { status: true, payload: true },
-    });
     // Una fila pendiente o en vuelo puede haber llegado a OSD sin quedar reclamada todavia (un timeout ambiguo
     // que se reintenta): su nota se veria ajena. El ticket espera al proximo ciclo (OSDN-R9).
-    if (openRows.some((r) => r.status !== 'synced')) {
+    // Este chequeo va ANTES que los reclamos: una fila solo avanza (pendiente -> en vuelo -> sincronizada), asi que
+    // la que el envio sincroniza despues de este chequeo ya figura en los reclamos que se leen a continuacion.
+    // Al reves, una fila sincronizada entre las dos lecturas no estaba en ninguna y su nota se importaba.
+    const inFlight = await this.prisma.outboxEvent.count({
+      where: { aggregateId: ticketId, eventType: 'COMMENT_ADDED', status: { in: ['pending', 'in_flight'] } },
+    });
+    if (inFlight > 0) {
       counts.deferred += 1;
       return;
     }
+    const claims = await this.outbox.getCommentClaimState(ticketId);
+    // Las filas sin ancla solo importan para OSDN-R10.
+    const unanchoredRows =
+      claims.unanchored > 0
+        ? await this.prisma.outboxEvent.findMany({
+            where: {
+              aggregateId: ticketId,
+              eventType: 'COMMENT_ADDED',
+              status: 'synced',
+              OR: [{ externalId: null }, { externalId: '' }],
+            },
+            select: { payload: true },
+          })
+        : [];
     const claimed = new Set(claims.claimedIds);
     const ownSnapshots = new Set(
-      openRows
+      unanchoredRows
         .map((r) => (r.payload as { adminNoteSnapshot?: unknown } | null)?.adminNoteSnapshot)
         .filter((s): s is string => typeof s === 'string'),
     );

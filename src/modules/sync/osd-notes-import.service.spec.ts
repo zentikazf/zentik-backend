@@ -72,8 +72,10 @@ describe('OsdNotesImportService', () => {
           externalId,
         }));
       }
-      return openCommentRows;
+      return openCommentRows.filter((r) => r.status === 'synced');
     }) as never);
+    prisma.outboxEvent.count.mockImplementation((async () =>
+      openCommentRows.filter((r) => r.status !== 'synced').length) as never);
     outbox.getCommentClaimState.mockResolvedValue({ claimedIds: [], unanchored: 0 });
     onnix.listComments.mockResolvedValue([note()]);
     prisma.ticketEvent.createMany.mockImplementation((async (args: { data: unknown[] }) => ({
@@ -257,6 +259,39 @@ describe('OsdNotesImportService', () => {
       );
     });
 
+    it('[OSDN-R9] mira las filas pendientes o en vuelo antes que los reclamos', async () => {
+      await service.importAll(TRACE, NOW);
+
+      expect(prisma.outboxEvent.count.mock.invocationCallOrder[0]).toBeLessThan(
+        outbox.getCommentClaimState.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('[OSDN-R9] una fila que el envio marca sincronizada entre las dos lecturas no hace importar la nota de Zentik', async () => {
+      // La fila de la nota 901 esta en vuelo; el envio la marca sincronizada (externalId 901) justo despues de la
+      // primera lectura de la base. Con los reclamos leidos primero, la nota quedaba ajena y se importaba para siempre.
+      let synced = false;
+      const read = () => {
+        const was = synced;
+        synced = true;
+        return was;
+      };
+      onnix.listComments.mockResolvedValue([note({ id: 901 })]);
+      outbox.getCommentClaimState.mockImplementation(async () => ({
+        claimedIds: read() ? ['901'] : [],
+        unanchored: 0,
+      }));
+      prisma.outboxEvent.count.mockImplementation((async () => (read() ? 0 : 1)) as never);
+      prisma.outboxEvent.findMany.mockImplementation((async (args: { where: { eventType: string } }) => {
+        if (args.where.eventType === 'TICKET_CREATED') return [{ aggregateId: 'tk-a', externalId: 'TK-100' }];
+        return read() ? [] : [{ status: 'in_flight', payload: null }];
+      }) as never);
+
+      await service.importAll(TRACE, NOW);
+
+      expect(prisma.ticketEvent.createMany).not.toHaveBeenCalled();
+    });
+
     it('[OSDN-R9] con una fila COMMENT_ADDED pendiente o en vuelo el ticket se deja para el proximo ciclo', async () => {
       openCommentRows = [{ status: 'pending', payload: { adminNoteSnapshot: 'otra cosa' } }];
 
@@ -286,8 +321,8 @@ describe('OsdNotesImportService', () => {
       await service.importAll(TRACE, NOW);
 
       expect(written().map((r) => r.externalId)).toEqual(['1']);
-      const rowsQuery = prisma.outboxEvent.findMany.mock.calls[1][0]!.where!;
-      expect(JSON.stringify(rowsQuery)).not.toContain('"externalId":null');
+      const rowQueries = prisma.outboxEvent.findMany.mock.calls.map((c) => JSON.stringify(c[0]!.where));
+      expect(rowQueries.some((q) => q.includes('"externalId":null'))).toBe(false);
     });
 
     it('una nota sin texto no se importa', async () => {
