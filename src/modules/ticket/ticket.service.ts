@@ -12,6 +12,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { AppException } from '../../common/filters/app-exception';
+import { AuthenticatedUser } from '../../common/interfaces/request.interface';
 import { TicketStatusDto, UpdateTicketDto } from './dto/update-ticket.dto';
 import { CreateAdminTicketDto } from './dto/create-admin-ticket.dto';
 import { CloseTicketDto } from './dto/close-ticket.dto';
@@ -945,12 +946,13 @@ export class TicketService {
     return ticket;
   }
 
-  async getTicketEvents(ticketId: string) {
+  async getTicketEvents(ticketId: string, user: Pick<AuthenticatedUser, 'clientId'>) {
     const exists = await this.prisma.ticket.findUnique({ where: { id: ticketId }, select: { id: true } });
     if (!exists) {
       throw new AppException('Ticket no encontrado', 'TICKET_NOT_FOUND', 404);
     }
-    return this.events.listByTicket(ticketId);
+    // OSDN-R13: las notas internas importadas de OSD son del equipo; un usuario cliente no las ve.
+    return this.events.listByTicket(ticketId, { excludeImported: !!user.clientId });
   }
 
   // ────────────────────────────────────────────────────────────
