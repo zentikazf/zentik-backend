@@ -7,6 +7,7 @@ import {
   businessMonthKey,
   businessMonthRange,
   businessTodayKey,
+  businessWallTime,
   dateOnly,
   dateOnlyRange,
   lastDayOfMonth,
@@ -182,5 +183,37 @@ describe('business-time — días, meses y rangos de Paraguay (#77 R1)', () => {
       expect(lastDayOfMonth('2026-02')).toBe('2026-02-28');
       expect(lastDayOfMonth('2028-02')).toBe('2028-02-29');
     });
+  });
+});
+
+describe('business-time — fecha y hora de OSD leída en hora de Paraguay (osd-notas-entrantes, OSDN-R5)', () => {
+  it('[OSDN-R5] sin zona, es hora de Paraguay: 10:30 de diciembre (UTC−3) son las 13:30Z', () => {
+    expect(businessWallTime('2026-12-16 10:30:00')).toEqual(new Date('2026-12-16T13:30:00.000Z'));
+    expect(businessWallTime('2026-12-16T10:30')).toEqual(new Date('2026-12-16T13:30:00.000Z'));
+  });
+
+  it('[OSDN-R5] acepta segundos fraccionarios sin zona', () => {
+    expect(businessWallTime('2026-12-16 10:30:00.123456')).toEqual(new Date('2026-12-16T13:30:00.000Z'));
+  });
+
+  it('[OSDN-R5] con zona explícita la respeta, con o sin microsegundos', () => {
+    expect(businessWallTime('2026-12-16T13:30:00.000000Z')).toEqual(new Date('2026-12-16T13:30:00.000Z'));
+    expect(businessWallTime('2026-12-16T10:30:00-03:00')).toEqual(new Date('2026-12-16T13:30:00.000Z'));
+  });
+
+  it('[OSDN-R8] una fecha vieja usa la hora que regía entonces: invierno de 2023 era UTC−4', () => {
+    expect(businessWallTime('2023-07-15 10:00:00')).toEqual(new Date('2023-07-15T14:00:00.000Z'));
+  });
+
+  it('[OSDN-R8] justo después del último cambio de horario (24/03/2024, vuelta a UTC−4) no se corre una hora', () => {
+    expect(businessWallTime('2024-03-24 02:00:00')).toEqual(new Date('2024-03-24T06:00:00.000Z'));
+  });
+
+  it('devuelve null si no la puede leer, en vez de inventar una fecha', () => {
+    expect(businessWallTime(undefined)).toBeNull();
+    expect(businessWallTime('')).toBeNull();
+    expect(businessWallTime('ayer a la tarde')).toBeNull();
+    expect(businessWallTime('2026-13-01 10:00:00')).toBeNull();
+    expect(businessWallTime('2026-02-30 10:00:00')).toBeNull();
   });
 });
