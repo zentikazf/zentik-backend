@@ -164,19 +164,32 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
 
   it('por día: todos los días del período, los vacíos en cero, por el día de Paraguay en que se creó (el de las 02:30 UTC del 16 cae el 15)', () => {
     expect(summarizeTickets(FIXTURE, RANGE, 0, 0).byDay).toEqual([
-      { day: '2026-11-14', created: 2, resolved: 1, breached: 0 },
-      { day: '2026-11-15', created: 2, resolved: 1, breached: 2 },
-      { day: '2026-11-16', created: 0, resolved: 0, breached: 0 },
-      { day: '2026-11-17', created: 3, resolved: 0, breached: 0 },
+      { day: '2026-11-14', created: 2, resolved: 1, breached: 0, resolvedNotBreached: 1 },
+      { day: '2026-11-15', created: 2, resolved: 1, breached: 2, resolvedNotBreached: 0 },
+      { day: '2026-11-16', created: 0, resolved: 0, breached: 0, resolvedNotBreached: 0 },
+      { day: '2026-11-17', created: 3, resolved: 0, breached: 0, resolvedNotBreached: 0 },
     ]);
+  });
+
+  it('por día: los resueltos sin SLA vencido van aparte, para que vencidos, resueltos y el resto sumen lo ingresado sin contar dos veces al resuelto tarde', () => {
+    const byDay = summarizeTickets(FIXTURE, RANGE, 0, 0).byDay;
+
+    // El 14: uno resuelto en plazo. El 15: el resuelto se resolvió tarde, así que cuenta como vencido y no como resuelto.
+    expect(byDay.map((d) => [d.day, d.resolvedNotBreached])).toEqual([
+      ['2026-11-14', 1],
+      ['2026-11-15', 0],
+      ['2026-11-16', 0],
+      ['2026-11-17', 0],
+    ]);
+    for (const d of byDay) expect(d.breached + d.resolvedNotBreached).toBeLessThanOrEqual(d.created);
   });
 
   it('por día: un mes entero sin tickets son 30 días en cero', () => {
     const byDay = summarizeTickets([], { from: '2026-11-01', to: '2026-11-30', days: 30 }, 0, 0).byDay;
 
     expect(byDay).toHaveLength(30);
-    expect(byDay[0]).toEqual({ day: '2026-11-01', created: 0, resolved: 0, breached: 0 });
-    expect(byDay[29]).toEqual({ day: '2026-11-30', created: 0, resolved: 0, breached: 0 });
+    expect(byDay[0]).toEqual({ day: '2026-11-01', created: 0, resolved: 0, breached: 0, resolvedNotBreached: 0 });
+    expect(byDay[29]).toEqual({ day: '2026-11-30', created: 0, resolved: 0, breached: 0, resolvedNotBreached: 0 });
   });
 
   it('por cliente: todos, por cantidad de mayor a menor y después por nombre', () => {
@@ -269,7 +282,7 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
       });
       expect(summary.byStatus.CLOSED).toBe(3);
       // Todos entraron el 14/11: el vencido por inactividad tampoco suma en el día.
-      expect(summary.byDay[0]).toEqual({ day: '2026-11-14', created: 6, resolved: 1, breached: 1 });
+      expect(summary.byDay[0]).toEqual({ day: '2026-11-14', created: 6, resolved: 1, breached: 1, resolvedNotBreached: 1 });
       // Ana: sin el cierre por inactividad, 1 en plazo de 2 con SLA (con él serían 1 de 3).
       expect(summary.byAssignee[0]).toMatchObject({ userId: 'u-ana', count: 3, onTimePct: 50 });
     });
@@ -305,7 +318,7 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
 
       expect(summary.totals).toMatchObject({ created: 6, withSla: 6, breached: 3, breachedOpen: 0, onTime: 3 });
       expect(summary.byStatus.CLOSED).toBe(6);
-      expect(summary.byDay[0]).toEqual({ day: '2026-11-14', created: 6, resolved: 0, breached: 3 });
+      expect(summary.byDay[0]).toEqual({ day: '2026-11-14', created: 6, resolved: 0, breached: 3, resolvedNotBreached: 0 });
       expect(summary.byAssignee).toEqual([
         { userId: 'u-beto', name: 'Beto', image: null, count: 6, firstResponseMedianMinutes: null, onTimePct: 50 },
       ]);
