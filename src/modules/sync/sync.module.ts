@@ -6,6 +6,7 @@ import { OnnixMappingService } from './onnix-mapping.service';
 import { SyncDispatcherService } from './sync-dispatcher.service';
 import { SyncReconciliationService } from './sync-reconciliation.service';
 import { SyncAdminController } from './sync-admin.controller';
+import { OsdNotesImportService } from './osd-notes-import.service';
 
 /**
  * Módulo de sincronización Zentik → Onnix (feature #13).
@@ -30,6 +31,7 @@ import { SyncAdminController } from './sync-admin.controller';
     OnnixMappingService,
     SyncDispatcherService,
     SyncReconciliationService,
+    OsdNotesImportService,
   ],
 })
 export class SyncModule {}
