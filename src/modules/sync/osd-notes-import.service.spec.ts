@@ -290,6 +290,7 @@ describe('OsdNotesImportService', () => {
       await service.importAll(TRACE, NOW);
 
       expect(prisma.ticketEvent.createMany).not.toHaveBeenCalled();
+      expect(infoLine()).toContain('deferred=1');
     });
 
     it('[OSDN-R9] con una fila COMMENT_ADDED pendiente o en vuelo el ticket se deja para el proximo ciclo', async () => {
@@ -321,8 +322,9 @@ describe('OsdNotesImportService', () => {
       await service.importAll(TRACE, NOW);
 
       expect(written().map((r) => r.externalId)).toEqual(['1']);
-      const rowQueries = prisma.outboxEvent.findMany.mock.calls.map((c) => JSON.stringify(c[0]!.where));
-      expect(rowQueries.some((q) => q.includes('"externalId":null'))).toBe(false);
+      // Solo la consulta de los codigos (TICKET_CREATED): la de filas sin ancla no se hace.
+      expect(prisma.outboxEvent.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.outboxEvent.findMany.mock.calls[0][0]!.where).toMatchObject({ eventType: 'TICKET_CREATED' });
     });
 
     it('una nota sin texto no se importa', async () => {
