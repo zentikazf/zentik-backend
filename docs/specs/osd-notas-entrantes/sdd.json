@@ -8,6 +8,32 @@
   "enforcement": "ci",
   "checker_version": "0.1.0",
   "created_at": "2026-12-16T13:56:17.514Z",
-  "approvals": [],
+  "approvals": [
+    {
+      "at": "2026-12-16T15:29:32.060Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "20a0328b2157f28d6cbdaaef577c7cc14fbacbe5",
+      "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+      "scope": "full",
+      "files": {
+        "docs/specs/osd-notas-entrantes/requirements.md": {
+          "blob_sha256": "166d2020b7acffff110d9200879314cfdf05535f0f7d94b27f3adf79e2ffc477",
+          "normative_sha256": "481a0cff3f0fc88cf686e72309926d0eee91b6d1c5dd269fbe6b6421dc3c2cd8"
+        },
+        "docs/specs/osd-notas-entrantes/design.md": {
+          "blob_sha256": "05bce519b99ffd11dfe935fc2844e2096831fad55e4e49b479c6565f041c6981",
+          "normative_sha256": "8e425e0fae8cfbaf79fff11bd147376fa0b9efc9f9ae3ed09959818c997c3e16"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    }
+  ],
   "waivers": []
 }
