@@ -240,6 +240,75 @@ Generated: 2026-12-16T18:40:55.495Z
 - 1903 test case(s) at base
 
 ## Verdict
-Verdict: pending
+Verdict: PASS
 Evidence: a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03
-Runs: 2
+Runs: 3
+
+Third run authorized by the owner as an exception to the two-run limit (owner, 2026-12-16: "Si por favor", answer to "¿Corro la tercera corrida del verificador?").
+
+Verdict: PASS
+Evidence: a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03
+
+Every row is Met or Waived, and I agree with each one. I read each tagged test and the code behind it: each test exercises the requirement and would fail if the behavior were wrong. The waivers only cover the missing mutation run (`mutation.configured: false`). I found no blockers.
+
+Rows:
+| ID | Matrix | Verifier | Note |
+|---|---|---|---|
+| OSDN-R1 | Met | agree | Preserve test pins the tick: switch off means `importAll` and `listComments` are never called, and sync off blocks the import too. Getter is `=== 'true'` (app.config.ts:120). |
+| OSDN-R2 | Waived | agree | Query filters org in `ONNIX_SYNC_ORG_IDS`, status not RESOLVED/CLOSED, and a synced TICKET_CREATED code (osd-notes-import.service.ts:95-132). Tests check one `listComments` per linked ticket, run only from the 20-min cron tick. |
+| OSDN-R3 | Waived | agree | `resolvedAt`/`closedAt` within 7 days, plus a STATUS_CHANGE/KANBAN_MOVE/CLOSED event to RESOLVED/CLOSED in the window (covers re-resolutions, since `resolvedAt` keeps the first one). Every close path sets `closedAt`. |
+| OSDN-R4 | Waived | agree | Strict `gt` cutoff in all four clauses; the test pins exactly four clauses and their cutoffs. |
+| OSDN-R5 | Waived | agree | `createMany` is asserted exactly: COMMENT_ADDED, SYSTEM, userId null, externalId, author, text, and 10:30 Asuncion stored as 13:30Z. The `businessWallTime` tests cover zone and DST. |
+| OSDN-R6 | Waived | agree | `is_internal === true` filter (:146); the test shows the public comment is not written and is counted. |
+| OSDN-R7 | Waived | agree | `skipDuplicates` plus the unique index on (ticket_id, external_id) in migration 20261216153500, which I confirmed. The test is mock-level; the dedup itself rests on that index. |
+| OSDN-R8 | Waived | agree | No date filter on notes; a 2025 note keeps its date; tests cover the 2023 UTC−4 and 2024 DST cases. |
+| OSDN-R9 | Waived | agree | Claimed ids are skipped. OSD is read before the claims, and tickets with pending or in-flight rows wait for the next cycle. Five tests, including the race between the two reads. |
+| OSDN-R10 | Waived | agree | Snapshots of synced rows without an id are compared after stripping `[Nombre] `; the text comparison runs only when such rows exist. |
+| OSDN-R11 | Waived | agree | The service writes only `ticketEvent.createMany` and has no emitter. The test checks no outbox writes. |
+| OSDN-R12 | Waived | agree | Same test checks no `ticket.update`/`updateMany` and no notification writes. The service has no email or push dependency. |
+| OSDN-R13 | Waived | agree | `externalId: null` filter when the user has a `clientId` or the role Cliente (ticket.service.ts:956, ticket-events.service.ts:72). The portal has no timeline route. |
+| OSDN-R14 | Met | agree | Preserve test pins no filter and newest first for a team user. Base returned the full timeline to every caller (`listByTicket(ticketId)`). |
+| OSDN-R15 | Waived | agree | A per-ticket try/catch logs ticketId, code and status or error code, never the message. Tests show no note text in the log and that the next ticket is still written. |
+| OSDN-R16 | Waived | agree | Follows `links.next`, `meta.last_page` and `meta.total` with `?page=N` on the configured host. With `complete: true` it rejects at 20 pages instead of deciding on part of the list. Eight tests. |
+
+S#:
+| S# | Requirements | Verdict | Note |
+|---|---|---|---|
+| S1 | OSDN-R5 | met | OSD internal notes now reach the Zentik timeline. |
+| S2 | OSDN-R2 | met | Hooked to the existing 20-min `tick()` after the drain (sync-dispatcher.service.ts:164-176). See advisory 2 on skipped ticks. |
+| S3 | OSDN-R5, R6, R12 | met | Only internal notes are imported; clients are excluded through R13. See advisory 1 on "Solo las ve el equipo". |
+| S4 | OSDN-R5, R7, R12, R13, R14 | met | One timeline entry per note, `adminNotes` untouched, no new table, a unique index, and hidden from client users. The UI label is frontend work (advisory 10). |
+| S5 | none | n/a | A doc deliverable outside the spec requirements; no requirement cites it. |
+| S6 | OSDN-R2, R3, R4 | met | Open tickets plus those resolved or closed in the last 7 days, with a strict cutoff. |
+| S7 | OSDN-R8 | met | Old notes are imported with their OSD date. |
+| S8 | OSDN-R1 | met | Its own env switch, off unless exactly `true`, read on every tick. |
+| S9 | OSDN-R1, R14 | met | Both are `preserve` rows, and their tests pass at base and at HEAD. |
+
+Blockers:
+none
+
+Advisories:
+1. ticket.service.ts:956 treats a user with no `clientId` and no role as team. AuthGuard lets a user with no membership through without a role (auth.guard.ts:286-287), so that user gets the imported internal notes. The counters endpoint already excludes `!user.roleName` (ticket.controller.ts:94). This exposure existed at base for the timeline and `adminNotes`, and the spec defines a client as having a `clientId` or the role Cliente. Still worth adding `!user.roleName` given S3's "Solo las ve el equipo".
+2. `tick()` returns early when a drain is already running (sync-dispatcher.service.ts:165, existing guard). That skips the import for the whole cycle, so a note can take about 40 minutes, not the 20 in S2.
+3. Waiver reasons for R2–R10 are "x", "X" and "Unverified", which record no rationale. The R11–R16 reason claims a verifier review. I checked the evidence myself; the waivers only stand in for the missing mutation run.
+4. The diff from `base_sha` also carries the document-folders feature (migration 20261214192127_document_folders, src/modules/file/*, src/modules/portal/*). This verification does not cover it. The DOC-* and TKWAIT-* entries in `orphan_tests` belong to other specs.
+5. The R10 prefix regex `^\[[^\]]*\] ` (osd-notes-import.service.ts:15) does not strip a name that contains `]`. A snapshot cut to the 10,000-character limit also never matches. In both cases a Zentik note would be imported as an OSD note.
+6. Notes with empty text or a non-numeric id are skipped silently (:186). Unreadable dates fall back to the import time (:215). R5 does not state either.
+7. A Zentik note whose COMMENT_ADDED row ended `failed` after an ambiguous timeout, but did land in OSD, is not claimed and would be imported. R9 and R10 only cover `synced` rows.
+8. A ticket with more than 20 comment pages fails every cycle and never imports (onnix-client.service.ts:30, 357). That is the intended R16 behavior, but it shows only as a per-ticket warning.
+9. No test checks the env parsing (app.config.ts:120) for values like `TRUE`, `1` or unset. The getter is correct when read.
+10. S4's label "Nota interna de OSD · Ada · 16/12 10:30" belongs to the frontend. The backend sends author, text, date and `externalId` in the timeline; I could not check the rendering from this repo.
+11. The migration builds the unique index without CONCURRENTLY, so writes to `ticket_events` are locked while it builds, as risk item 1 acknowledges. The existing `take` limit of 100 in `listByTicket` can push the oldest events, including old imported notes, out of the timeline.
+
+Files reviewed:
+- src/modules/sync/osd-notes-import.service.ts
+- src/modules/sync/osd-notes-import.service.spec.ts
+- src/modules/sync/sync-dispatcher.service.ts
+- src/modules/sync/sync-dispatcher.service.spec.ts
+- src/modules/sync/onnix-client.service.ts
+- src/modules/sync/onnix-client.service.spec.ts
+- src/modules/ticket/ticket-events.service.ts
+- src/modules/ticket/ticket.service.ts
+- src/modules/ticket/ticket-timeline.spec.ts
+- src/common/utils/business-time.ts
+- prisma/migrations/20261216153500_ticket_event_external_id/migration.sql
