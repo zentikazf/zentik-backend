@@ -130,6 +130,16 @@
         "email": "jf0981157235@gmail.com"
       },
       "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R9",
+      "reason": "Unverified",
+      "at": "2026-12-16T18:35:03.646Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
     }
   ]
 }
