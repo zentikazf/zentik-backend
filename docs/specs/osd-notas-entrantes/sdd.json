@@ -33,6 +33,31 @@
         "node": "v24.13.1",
         "git": "git version 2.53.0.windows.2"
       }
+    },
+    {
+      "at": "2026-12-16T18:26:29.725Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "85b293d06ebdabab493276b496e9150ccfb3bcf3",
+      "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+      "scope": "delta",
+      "files": {
+        "docs/specs/osd-notas-entrantes/requirements.md": {
+          "blob_sha256": "78b4a64bd8c12ed6326b44240d0e609e8518cf430e73982556308947590e50c3",
+          "normative_sha256": "d5f2cfff797e16b172b3d2d6168b77037569c04592da37eddb0bfeec835e1f12"
+        },
+        "docs/specs/osd-notas-entrantes/design.md": {
+          "blob_sha256": "05bce519b99ffd11dfe935fc2844e2096831fad55e4e49b479c6565f041c6981",
+          "normative_sha256": "8e425e0fae8cfbaf79fff11bd147376fa0b9efc9f9ae3ed09959818c997c3e16"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
     }
   ],
   "waivers": []
