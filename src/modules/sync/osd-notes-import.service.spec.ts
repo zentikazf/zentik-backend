@@ -102,8 +102,18 @@ describe('OsdNotesImportService', () => {
         externalId: { not: null },
       });
       expect(onnix.listComments).toHaveBeenCalledTimes(2);
-      expect(onnix.listComments).toHaveBeenCalledWith('TK-100', TRACE);
-      expect(onnix.listComments).toHaveBeenCalledWith('TK-200', TRACE);
+      expect(onnix.listComments).toHaveBeenCalledWith('TK-100', TRACE, { complete: true });
+      expect(onnix.listComments).toHaveBeenCalledWith('TK-200', TRACE, { complete: true });
+    });
+
+    it('[OSDN-R16] pide la lista completa de comentarios: si OSD tiene mas paginas que el tope, el ticket falla en vez de decidir con una parte', async () => {
+      onnix.listComments.mockRejectedValue(new OnnixUpstreamError(200, 'list-comments-page-cap'));
+
+      const counts = await service.importAll(TRACE, NOW);
+
+      expect(onnix.listComments).toHaveBeenCalledWith('TK-100', TRACE, { complete: true });
+      expect(prisma.ticketEvent.createMany).not.toHaveBeenCalled();
+      expect(counts.failed).toBe(1);
     });
 
     it('[OSDN-R2] un ticket sin TICKET_CREATED sincronizado no tiene code de OSD: no se le pide nada', async () => {
@@ -112,7 +122,7 @@ describe('OsdNotesImportService', () => {
       await service.importAll(TRACE, NOW);
 
       expect(onnix.listComments).toHaveBeenCalledTimes(1);
-      expect(onnix.listComments).toHaveBeenCalledWith('TK-100', TRACE);
+      expect(onnix.listComments).toHaveBeenCalledWith('TK-100', TRACE, { complete: true });
     });
 
     it('[OSDN-R3] incluye los resueltos o cerrados hace menos de 7 dias', async () => {
@@ -124,16 +134,36 @@ describe('OsdNotesImportService', () => {
       expect(where.OR).toContainEqual({ closedAt: { gt: cutoff } });
     });
 
+    it('[OSDN-R3] incluye un ticket que se volvio a resolver o cerrar hace menos de 7 dias, aunque su resolvedAt sea de la primera resolucion', async () => {
+      await service.importAll(TRACE, NOW);
+
+      const cutoff = new Date(NOW.getTime() - 7 * DAY_MS);
+      const where = prisma.ticket.findMany.mock.calls[0][0]!.where!;
+      expect(where.OR).toContainEqual({
+        events: {
+          some: {
+            type: { in: [TicketEventType.STATUS_CHANGE, TicketEventType.KANBAN_MOVE, TicketEventType.CLOSED] },
+            toValue: { in: [TicketStatus.RESOLVED, TicketStatus.CLOSED] },
+            createdAt: { gt: cutoff },
+          },
+        },
+      });
+    });
+
     it('[OSDN-R4] los resueltos o cerrados hace 7 dias o mas quedan fuera: el corte es estricto y no hay otra condicion', async () => {
       await service.importAll(TRACE, NOW);
 
       const where = prisma.ticket.findMany.mock.calls[0][0]!.where!;
-      // Exactamente tres caminos de entrada: abierto, resuelto reciente, cerrado reciente.
-      expect(where.OR).toHaveLength(3);
+      // Exactamente cuatro caminos de entrada: abierto, resuelto reciente, cerrado reciente, y resuelto o cerrado
+      // otra vez hace poco (su resolvedAt guarda la primera resolucion).
+      expect(where.OR).toHaveLength(4);
       const cutoff = new Date(NOW.getTime() - 7 * DAY_MS);
       for (const clause of where.OR as Record<string, unknown>[]) {
         if ('resolvedAt' in clause) expect(clause.resolvedAt).toEqual({ gt: cutoff });
         if ('closedAt' in clause) expect(clause.closedAt).toEqual({ gt: cutoff });
+        if ('events' in clause) {
+          expect((clause.events as { some: { createdAt: unknown } }).some.createdAt).toEqual({ gt: cutoff });
+        }
       }
     });
 

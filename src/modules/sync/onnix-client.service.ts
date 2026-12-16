@@ -316,13 +316,23 @@ export class OnnixClientService {
    * apuntar a otro host. Tope de `MAX_COMMENT_PAGES` paginas con un WARN de solo metadata.
    *
    * Cualquier status != 2xx, en cualquier pagina, lanza `OnnixUpstreamError` (molde de
-   * `getCatalog`): nunca se devuelve una vista parcial. El dispatcher lo clasifica como
-   * transitorio: si NO podemos preguntar "¿ya llego?", NO se postea a ciegas — la fila
-   * vuelve a `pending` y se reintenta. Duplicar es peor que esperar un ciclo mas.
+   * `getCatalog`). El dispatcher lo clasifica como transitorio: si NO podemos preguntar
+   * "¿ya llego?", NO se postea a ciegas — la fila vuelve a `pending` y se reintenta.
+   * Duplicar es peor que esperar un ciclo mas.
+   *
+   * Al llegar al tope de paginas con mas por leer:
+   * - `complete: true` (la importacion, OSDN-R16) lanza `OnnixUpstreamError` con motivo
+   *   `list-comments-page-cap`: nunca decide que importar con una vista parcial.
+   * - sin `complete` (el anti-duplicado) devuelve lo leido: no encontrar el comentario
+   *   solo lleva a postearlo, y perder un mensaje es peor que duplicarlo.
    *
    * NUNCA se loggea la respuesta: son los comentarios reales del ticket.
    */
-  async listComments(code: string, traceId: string): Promise<OnnixTicketComentario[]> {
+  async listComments(
+    code: string,
+    traceId: string,
+    { complete = false }: { complete?: boolean } = {},
+  ): Promise<OnnixTicketComentario[]> {
     const path = `/tickets/${encodeURIComponent(code)}/comentarios`;
     const comments: OnnixTicketComentario[] = [];
     for (let page = 1; ; page++) {
@@ -344,6 +354,7 @@ export class OnnixClientService {
             `(recibidos=${comments.length} total=${body?.meta?.total ?? '?'} ` +
             `lastPage=${body?.meta?.last_page ?? '?'}). code=${code} traceId=${traceId}`,
         );
+        if (complete) throw new OnnixUpstreamError(res.status, 'list-comments-page-cap');
         return comments;
       }
     }

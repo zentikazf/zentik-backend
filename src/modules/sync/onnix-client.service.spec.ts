@@ -271,7 +271,7 @@ describe('OnnixClientService — contrato de comentarios (#51)', () => {
       expect(urlOf(1)).not.toContain('otro.host');
     });
 
-    it('[OSDN-R16] corta a las 20 paginas y avisa sin incluir los comentarios', async () => {
+    it('anti-duplicado del envio (sin `complete`): corta a las 20 paginas, devuelve lo leido y avisa sin incluir los comentarios', async () => {
       const texto = 'datos sensibles del ticket';
       for (let page = 1; page <= 25; page++) {
         respond(200, { data: [{ id: page, comment: texto }], meta: { current_page: page, last_page: 25 } });
@@ -284,6 +284,32 @@ describe('OnnixClientService — contrato de comentarios (#51)', () => {
       const msg = String(warn.mock.calls[0][0]);
       expect(msg).toContain(CODE);
       expect(msg).not.toContain(texto);
+    });
+
+    it('[OSDN-R16] con `complete` (la importacion) nunca devuelve una vista parcial: al tope de 20 paginas rechaza y avisa sin incluir los comentarios', async () => {
+      const texto = 'datos sensibles del ticket';
+      for (let page = 1; page <= 25; page++) {
+        respond(200, { data: [{ id: page, comment: texto }], meta: { current_page: page, last_page: 25 } });
+      }
+
+      await expect(service.listComments(CODE, TRACE, { complete: true })).rejects.toMatchObject({
+        upstreamReason: 'list-comments-page-cap',
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(20);
+      const msg = String(warn.mock.calls[0][0]);
+      expect(msg).toContain(CODE);
+      expect(msg).not.toContain(texto);
+    });
+
+    it('[OSDN-R16] con `complete` y menos paginas que el tope, devuelve todos los comentarios', async () => {
+      respond(200, { data: [{ id: 1 }], meta: { current_page: 1, last_page: 2 } });
+      respond(200, { data: [{ id: 2 }], meta: { current_page: 2, last_page: 2 } });
+
+      const comments = await service.listComments(CODE, TRACE, { complete: true });
+
+      expect(comments.map((c) => c.id)).toEqual([1, 2]);
+      expect(warn).not.toHaveBeenCalled();
     });
 
     it('una sola pagina completa (`last_page: 1`, total == recibidos) -> sin pedir otra ni WARN', async () => {

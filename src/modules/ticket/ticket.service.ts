@@ -946,13 +946,15 @@ export class TicketService {
     return ticket;
   }
 
-  async getTicketEvents(ticketId: string, user: Pick<AuthenticatedUser, 'clientId'>) {
+  async getTicketEvents(ticketId: string, user: Pick<AuthenticatedUser, 'clientId' | 'roleName'>) {
     const exists = await this.prisma.ticket.findUnique({ where: { id: ticketId }, select: { id: true } });
     if (!exists) {
       throw new AppException('Ticket no encontrado', 'TICKET_NOT_FOUND', 404);
     }
-    // OSDN-R13: las notas internas importadas de OSD son del equipo; un usuario cliente no las ve.
-    return this.events.listByTicket(ticketId, { excludeImported: !!user.clientId });
+    // OSDN-R13: las notas internas importadas de OSD son del equipo; un usuario cliente no las ve. Cliente es
+    // quien tiene `clientId` o el rol Cliente: los dos criterios con los que el codigo separa al equipo del portal.
+    const isClient = !!user.clientId || user.roleName === 'Cliente';
+    return this.events.listByTicket(ticketId, { excludeImported: isClient });
   }
 
   // ────────────────────────────────────────────────────────────

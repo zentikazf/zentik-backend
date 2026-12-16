@@ -84,6 +84,9 @@ export class OsdNotesImportService {
   /**
    * Tickets vinculados a OSD de las orgs de `ONNIX_SYNC_ORG_IDS`: abiertos (OSDN-R2) o resueltos/cerrados hace
    * menos de 7 dias (OSDN-R3, R4). El vinculo es la fila TICKET_CREATED sincronizada, que guarda el code de OSD.
+   *
+   * `resolvedAt` guarda la PRIMERA resolucion (el SLA no revive al reabrir), asi que un ticket reabierto y vuelto a
+   * resolver se reconoce por su evento de historial: un pase a RESOLVED o CLOSED dentro de la ventana.
    */
   private async linkedTickets(now: Date): Promise<{ ticketId: string; code: string }[]> {
     const orgIds = this.config.onnixSyncOrgIds;
@@ -96,6 +99,15 @@ export class OsdNotesImportService {
           { status: { notIn: [TicketStatus.RESOLVED, TicketStatus.CLOSED] } },
           { resolvedAt: { gt: cutoff } },
           { closedAt: { gt: cutoff } },
+          {
+            events: {
+              some: {
+                type: { in: [TicketEventType.STATUS_CHANGE, TicketEventType.KANBAN_MOVE, TicketEventType.CLOSED] },
+                toValue: { in: [TicketStatus.RESOLVED, TicketStatus.CLOSED] },
+                createdAt: { gt: cutoff },
+              },
+            },
+          },
         ],
       },
       select: { id: true },
@@ -129,7 +141,8 @@ export class OsdNotesImportService {
   ): Promise<void> {
     // OSD PRIMERO, los reclamos DESPUES (mismo orden que `findUnclaimedComment`, #51 FIX 2): lo que Zentik postee
     // mientras se lee OSD ya figura como reclamado, o todavia en vuelo, cuando se miran los reclamos.
-    const remote = await this.onnix.listComments(code, traceId);
+    // OSDN-R16: la lista completa o nada; al tope de paginas lanza y el ticket cuenta como fallido.
+    const remote = await this.onnix.listComments(code, traceId, { complete: true });
     const internal = remote.filter((c) => c.is_internal === true); // OSDN-R6
     counts.skippedPublic += remote.length - internal.length;
     if (internal.length === 0) return;

@@ -21,8 +21,8 @@ describe('Timeline del ticket — notas importadas de OSD', () => {
   let prisma: DeepMockProxy<PrismaService>;
   let service: TicketService;
 
-  const user = (clientId: string | null): AuthenticatedUser =>
-    ({ id: 'u1', email: 'u1@test.local', name: 'U1', organizationIds: ['org-1'], clientId }) as AuthenticatedUser;
+  const user = (clientId: string | null, roleName?: string): AuthenticatedUser =>
+    ({ id: 'u1', email: 'u1@test.local', name: 'U1', organizationIds: ['org-1'], clientId, roleName }) as AuthenticatedUser;
   const query = () => prisma.ticketEvent.findMany.mock.calls[0][0]!;
 
   beforeEach(() => {
@@ -47,8 +47,14 @@ describe('Timeline del ticket — notas importadas de OSD', () => {
     expect(query().where).toEqual({ ticketId: TICKET, externalId: null });
   });
 
+  it('[OSDN-R13] un usuario con el rol Cliente y sin clientId tampoco recibe las notas importadas', async () => {
+    await service.getTicketEvents(TICKET, user(null, 'Cliente'));
+
+    expect(query().where).toEqual({ ticketId: TICKET, externalId: null });
+  });
+
   it('[OSDN-R14] un usuario del equipo recibe todos los eventos, notas importadas incluidas, del mas nuevo al mas viejo', async () => {
-    await service.getTicketEvents(TICKET, user(null));
+    await service.getTicketEvents(TICKET, user(null, 'Owner'));
 
     expect(query().where).toEqual({ ticketId: TICKET });
     expect(query().orderBy).toEqual({ createdAt: 'desc' });
