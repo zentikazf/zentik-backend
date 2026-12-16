@@ -33,7 +33,8 @@ Risk: item 1 (migración: columna nueva e índice único en ticket_events, y fil
 
 ### OSDN-R1
 WHILE the environment variable `ONNIX_NOTES_IMPORT_ENABLED` is not `true`, the system SHALL make no OSD comment request and create no imported OSD note when the sync cycle runs.
-Source: S8
+Source: S8, S9
+Kind: preserve
 
 ### OSDN-R2
 WHEN the 20-minute sync cycle runs with `ONNIX_NOTES_IMPORT_ENABLED` set to `true`, the system SHALL make one OSD comment request for every ticket linked to OSD whose organization is listed in `ONNIX_SYNC_ORG_IDS` and whose status is not RESOLVED or CLOSED.
@@ -85,7 +86,8 @@ Source: S4
 
 ### OSDN-R14
 WHEN a user who is not a client user requests the timeline of a ticket, the system SHALL return the imported OSD notes with the other events, newest first.
-Source: S4
+Source: S4, S9
+Kind: preserve
 
 ### OSDN-R15
 IF an OSD comment request for a ticket fails or times out, THEN the system SHALL log the ticket id and the error, without the note texts, and continue with the next ticket of the cycle.
