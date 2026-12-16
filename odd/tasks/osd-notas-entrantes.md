@@ -20,8 +20,8 @@ Branch: `feat/osd-notas-entrantes` (from develop 1f78f75). Route: SDD; spec in `
 | ID | S# | Route | Status | Evidence |
 |----|----|-------|--------|----------|
 | T1 | S1-S8 | inline | done (approved 2026-12-16, code U2C-EFW, commit 4f31c31) | spec in `docs/specs/osd-notas-entrantes/`, `lint: ok` |
-| T2 | OSDN-R7, R1 | inline | done (commit below) | migration `external_id` + switch `ONNIX_NOTES_IMPORT_ENABLED` |
-| T3 | OSDN-R16 | inline | pending | `listComments` reads every page |
+| T2 | OSDN-R7, R1 | inline | done, f3788ef | migration `external_id` + switch `ONNIX_NOTES_IMPORT_ENABLED` |
+| T3 | OSDN-R16 | inline | done (commit below) | `listComments` reads every page |
 | T4 | OSDN-R2..R12, R15 | inline | pending | `OsdNotesImportService` + hook in the 20-minute tick |
 | T5 | OSDN-R13, R14 | inline | pending | timeline without imported notes for client users |
 | T6 | S4 (front) | inline, repo `zentik` | pending | Soporte ficha shows "Nota interna de OSD · Ada · 16/12 10:30" + text; own ODD ledger in `zentik` |
@@ -45,3 +45,5 @@ Branch: `feat/osd-notas-entrantes` (from develop 1f78f75). Route: SDD; spec in `
 - **L8** (2026-12-16): requirements.md (OSDN-R1..R16) and design.md written; `sdd.mjs lint` = ok. Proposed (bind on approval): R9, R10, R11, R15, R16. S5 is a doc deliverable (T7), not a requirement. Risk proposed: item 1, item 2.
 - **L9** (2026-12-16): T7 done. A doc already existed, `integrations/onnix-sync-arquitectura.html` (June 2026, feature #13), but it is outdated (1-hour cron, 3 retries, no comments or assignee). Left untouched; the new file covers both directions and marks the inbound notes as "en spec".
 - **L10** (2026-12-16): spec approved by the owner. T2: `ticket_events.external_id` (nullable) + unique (`ticket_id`, `external_id`); switch `ONNIX_NOTES_IMPORT_ENABLED` (only the string `true` turns it on). Local Docker is down, so the migration SQL came from `prisma migrate diff` (schema of origin/develop → new schema), not `migrate dev`; it still has to be applied to the local DB. `prisma validate` ok, `tsc --noEmit` ok.
+- **L11** (2026-12-16): T2 review (gentle-ai, risk lens, escalated as item 1): approved and acknowledged. Advisory only: the approval record of the spec stores the approver name and email; that file is written by cto-flow, so it is reported to the owner, not changed. Reviewed boundary = f3788ef.
+- **L12** (2026-12-16): T3. RED: 6 failed / 24 passed in `onnix-client.service.spec.ts` (the 6 `[OSDN-R16]` tests). GREEN: 30/30; `src/modules/sync` 263/263; tsc ok. Design detail: the next page is always requested as `?page=N` on the same path and the configured host; the absolute URL in `links.next` is never followed (it could point to another host). An empty page always stops; cap 20 pages with a WARN that has only counts. The old "PAGINADOS" WARN tests were replaced: the behavior they pinned (read only page 1) is what R16 changes.

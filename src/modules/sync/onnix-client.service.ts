@@ -25,6 +25,9 @@ const DEVICE_NAME = 'zentik-integration';
 // TTL corto y dejamos que el re-login ante 401 cubra la expiracion real (R26).
 const TOKEN_CACHE_KEY = 'onnix:sync:token';
 const TOKEN_CACHE_TTL_SEC = 1800; // 30 min
+// Tope de paginas de `GET /tickets/{code}/comentarios` (OSDN-R16): un ticket normal entra
+// en una; el tope solo frena un paginator que no termina.
+const MAX_COMMENT_PAGES = 20;
 
 /**
  * Cliente HTTP de Onnix (feature #13).
@@ -296,70 +299,76 @@ export class OnnixClientService {
   }
 
   /**
-   * Lista los comentarios de un ticket via `GET /tickets/{code}/comentarios`
-   * (#51 R2.2/D2.2). Unico consumidor: el chequeo anti-duplicado del dispatcher
-   * ANTES de re-postear un comentario cuya suerte quedo ambigua (timeout).
+   * Lista TODOS los comentarios de un ticket via `GET /tickets/{code}/comentarios`
+   * (#51 R2.2/D2.2), recorriendo las paginas (OSDN-R16). Dos consumidores: el chequeo
+   * anti-duplicado del dispatcher ANTES de re-postear un comentario cuya suerte quedo
+   * ambigua (timeout), y la importacion de notas internas de OSD (osd-notas-entrantes).
    *
    * Desenvuelve el `{ data: [...] }` de Laravel; si el body no trae `data` (contrato
    * roto o ticket sin comentarios) devuelve `[]` en vez de romper — un dedup que no
    * encuentra nada simplemente postea, que es el comportamiento pre-#51.
    *
-   * Cualquier status != 2xx lanza `OnnixUpstreamError` (molde de `getCatalog`), y el
-   * dispatcher lo clasifica como transitorio: si NO podemos preguntar "¿ya llego?",
-   * NO se postea a ciegas — la fila vuelve a `pending` y se reintenta. Duplicar es
-   * peor que esperar un ciclo mas.
+   * Paginacion: `{ data, meta, links }` es el envoltorio de un `LengthAwarePaginator`.
+   * Se pide la pagina siguiente mientras `links.next` venga no-null, la pagina leida sea
+   * menor a `meta.last_page`, o `meta.total` supere lo acumulado y la ultima pagina haya
+   * traido algo. La pagina siguiente se pide SIEMPRE como `?page=N` sobre la misma ruta
+   * y el host configurado: nunca se sigue la URL absoluta de `links.next`, que podria
+   * apuntar a otro host. Tope de `MAX_COMMENT_PAGES` paginas con un WARN de solo metadata.
+   *
+   * Cualquier status != 2xx, en cualquier pagina, lanza `OnnixUpstreamError` (molde de
+   * `getCatalog`): nunca se devuelve una vista parcial. El dispatcher lo clasifica como
+   * transitorio: si NO podemos preguntar "¿ya llego?", NO se postea a ciegas — la fila
+   * vuelve a `pending` y se reintenta. Duplicar es peor que esperar un ciclo mas.
    *
    * NUNCA se loggea la respuesta: son los comentarios reales del ticket.
    */
   async listComments(code: string, traceId: string): Promise<OnnixTicketComentario[]> {
-    const res = await this.authedFetch(
-      `/tickets/${encodeURIComponent(code)}/comentarios`,
-      'GET',
-      undefined,
-      traceId,
-    );
-    if (!res.ok) throw new OnnixUpstreamError(res.status, 'list-comments');
-    const body = (await this.parseJson(res)) as OnnixListComentariosResponse | null;
-    const data = Array.isArray(body?.data) ? body.data : [];
-    this.warnIfPaginated(body, data.length, code, traceId);
-    return data;
+    const path = `/tickets/${encodeURIComponent(code)}/comentarios`;
+    const comments: OnnixTicketComentario[] = [];
+    for (let page = 1; ; page++) {
+      const res = await this.authedFetch(
+        page === 1 ? path : `${path}?page=${page}`,
+        'GET',
+        undefined,
+        traceId,
+      );
+      if (!res.ok) throw new OnnixUpstreamError(res.status, 'list-comments');
+      const body = (await this.parseJson(res)) as OnnixListComentariosResponse | null;
+      const data = Array.isArray(body?.data) ? body.data : [];
+      comments.push(...data);
+      if (!this.hasMoreCommentPages(body, page, data.length, comments.length)) return comments;
+      if (page >= MAX_COMMENT_PAGES) {
+        // Solo metadata (R27): cantidad y numeros de pagina, nunca los comentarios.
+        this.logger.warn(
+          `Onnix comentarios: se corto en ${MAX_COMMENT_PAGES} paginas y quedan mas ` +
+            `(recibidos=${comments.length} total=${body?.meta?.total ?? '?'} ` +
+            `lastPage=${body?.meta?.last_page ?? '?'}). code=${code} traceId=${traceId}`,
+        );
+        return comments;
+      }
+    }
   }
 
   /**
-   * Avisa si el GET de comentarios vino PAGINADO (#51 FIX 10).
-   *
-   * `{ data: [...] }` es exactamente el envoltorio de un `LengthAwarePaginator` de
-   * Laravel, y Laravel pagina por default las colecciones grandes. Si OSD pagina,
-   * este GET trae SOLO la primera pagina: en un ticket con conversacion larga el
-   * dedup compara contra una vista parcial del hilo, no encuentra su POST perdido y
-   * re-postea. La direccion del fallo es la buena (duplicar, no perder — R2), asi
-   * que NO implementamos la paginacion: no vale la pena traer N paginas de un ticket
-   * ruidoso en el camino de reintento. Pero tiene que ser VISIBLE, porque explica
-   * duplicados que si no parecerian un bug del dedup.
-   *
-   * Solo metadata (R27): cantidad y numeros de pagina, nunca los comentarios.
+   * ¿Hay otra pagina de comentarios despues de `page`? (OSDN-R16). Una pagina vacia
+   * corta siempre: evita pedir paginas sin fin si OSD declara de mas.
    */
-  private warnIfPaginated(
+  private hasMoreCommentPages(
     body: OnnixListComentariosResponse | null,
+    page: number,
     received: number,
-    code: string,
-    traceId: string,
-  ): void {
-    if (!body) return;
+    accumulated: number,
+  ): boolean {
+    if (!body || received === 0) return false;
     const lastPage = body.meta?.last_page;
     const total = body.meta?.total;
-    const hasMore =
+    return (
       // `links.next` no-null es la señal mas directa que da Laravel.
       (body.links?.next ?? null) !== null ||
-      (typeof lastPage === 'number' && lastPage > 1) ||
+      (typeof lastPage === 'number' && page < lastPage) ||
       // Red de seguridad si el paginator viene con otra forma: el total declarado no
-      // entra en lo que recibimos.
-      (typeof total === 'number' && total > received);
-    if (!hasMore) return;
-    this.logger.warn(
-      `Onnix comentarios PAGINADOS: el dedup corrio sobre una pagina parcial ` +
-        `(recibidos=${received} total=${total ?? '?'} lastPage=${lastPage ?? '?'}). ` +
-        `Un re-post duplicado en este ticket es esperable. code=${code} traceId=${traceId}`,
+      // entra en lo que llevamos recibido.
+      (typeof total === 'number' && total > accumulated)
     );
   }
 
