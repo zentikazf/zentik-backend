@@ -23,7 +23,11 @@ export interface TicketsSummary {
     resolutionMedianMinutes: number | null;
   };
   byStatus: Record<TicketStatus, number>;
-  byDay: { day: string; created: number; resolved: number; breached: number }[];
+  /**
+   * Por día de ingreso. `resolvedNotBreached` son los resueltos sin SLA vencido: con `breached` no se pisan, así el
+   * gráfico parte cada barra en vencidos, resueltos y el resto sin contar dos veces a un resuelto tarde.
+   */
+  byDay: { day: string; created: number; resolved: number; breached: number; resolvedNotBreached: number }[];
   byClient: { clientId: string; name: string; count: number }[];
   byAssignee: {
     userId: string | null;
@@ -181,6 +185,7 @@ export function summarizeTickets(
     created: 0,
     resolved: 0,
     breached: 0,
+    resolvedNotBreached: 0,
   }));
   const dayRows = new Map(byDay.map((row) => [row.day, row]));
   const clients = new Map<string, { clientId: string; name: string; count: number }>();
@@ -194,8 +199,10 @@ export function summarizeTickets(
     const day = dayRows.get(businessDayKey(t.createdAt));
     if (day) {
       day.created += 1;
+      const breachedTicket = isBreached(t);
       if (t.status === 'RESOLVED') day.resolved += 1;
-      if (isBreached(t)) day.breached += 1;
+      if (breachedTicket) day.breached += 1;
+      if (t.status === 'RESOLVED' && !breachedTicket) day.resolvedNotBreached += 1;
     }
 
     const client = clients.get(t.clientId) ?? { clientId: t.clientId, name: t.client.name, count: 0 };
