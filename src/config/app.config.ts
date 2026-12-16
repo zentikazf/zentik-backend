@@ -113,6 +113,12 @@ export class AppConfigService {
   get onnixSyncDryRun(): boolean {
     return this.configService.get<string>('ONNIX_SYNC_DRY_RUN') === 'true';
   }
+  // Importar las notas internas de OSD al historial del ticket (OSDN-R1). Apagado por
+  // defecto: se despliega sin traer nada y se prende cuando se quiera. Va por encima de
+  // onnixSyncEnabled y onnixSyncOrgIds: con el sync apagado el ciclo ni corre.
+  get onnixNotesImportEnabled(): boolean {
+    return this.configService.get<string>('ONNIX_NOTES_IMPORT_ENABLED') === 'true';
+  }
   // Secretos / base url: OPTIONAL en el boot. Se validan en runtime (al primer
   // uso) solo si el flag esta on. NUNCA loggeados.
   get onnixBaseUrl(): string | undefined { return this.configService.get<string>('ONNIX_BASE_URL'); }

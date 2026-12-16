@@ -1302,11 +1302,16 @@ model TicketEvent {
   source    TicketEventSource @default(TICKET)
   metadata  Json?
   userId    String?           @map("user_id")
+  // Id de origen de un evento que llega de afuera: hoy, el id del comentario de OSD de una nota
+  // interna importada (OSDN-R5). Null en todo lo que nace en Zentik. El unique con ticketId hace
+  // que la misma nota no entre dos veces (OSDN-R7); Postgres admite muchos NULL bajo un unique.
+  externalId String?          @map("external_id")
   createdAt DateTime          @default(now()) @map("created_at")
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   user   User?  @relation("TicketEventActor", fields: [userId], references: [id], onDelete: SetNull)
 
+  @@unique([ticketId, externalId])
   @@index([ticketId, createdAt(sort: Desc)])
   @@index([userId])
   @@index([type])
