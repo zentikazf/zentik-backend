@@ -183,8 +183,8 @@ export class TicketController {
 
   @Get('tickets/:ticketId/events')
   @ApiOperation({ summary: 'Timeline de eventos del ticket (audit log unificado)' })
-  getTicketEvents(@Param('ticketId') ticketId: string) {
-    return this.ticketService.getTicketEvents(ticketId);
+  getTicketEvents(@Param('ticketId') ticketId: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.ticketService.getTicketEvents(ticketId, user);
   }
 
   @Patch('tickets/:ticketId')

@@ -206,80 +206,139 @@ describe('OnnixClientService — contrato de comentarios (#51)', () => {
   });
 
   /**
-   * #51 FIX 10 — `GET /comentarios` puede venir paginado.
+   * #51 FIX 10 → OSDN-R16 — `GET /comentarios` puede venir paginado.
    *
    * `{ data: [...] }` es el envoltorio de un `LengthAwarePaginator` de Laravel, que
-   * pagina por default las colecciones grandes. Si pagina, el dedup compara contra
-   * una vista PARCIAL del hilo: no encuentra su POST perdido y re-postea. La
-   * direccion del fallo es la buena (duplicar, no perder), pero tiene que ser
-   * visible o parece un bug del dedup.
+   * pagina por default las colecciones grandes. Antes se leia solo la primera pagina
+   * (y se avisaba con un WARN); la importacion de notas de OSD necesita el hilo
+   * completo, asi que ahora se recorren todas, siempre contra el host configurado.
    */
-  describe('listComments — FIX 10: paginacion', () => {
+  describe('listComments — paginacion (FIX 10 → OSDN-R16: se leen todas las paginas)', () => {
+    /** URL pedida en la llamada n (0-based) a fetch. */
+    const urlOf = (n: number) => String(fetchMock.mock.calls[n][0]);
+    const ids = (cs: { id: number }[]) => cs.map((c) => c.id);
+
     it('respuesta sin meta/links -> devuelve los comentarios sin ruido', async () => {
       respond(200, { data: [{ id: 1 }, { id: 2 }] });
 
       const comments = await service.listComments(CODE, TRACE);
 
       expect(comments).toHaveLength(2);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it('`links.next` no-null -> WARN "pagina parcial"', async () => {
+    it('[OSDN-R16] con `links.next` pide la pagina siguiente y devuelve los comentarios de todas', async () => {
       respond(200, {
         data: [{ id: 1 }],
         links: { next: 'https://osd.test/api/tickets/X/comentarios?page=2' },
+        meta: { current_page: 1, last_page: 2 },
+      });
+      respond(200, { data: [{ id: 2 }], links: { next: null }, meta: { current_page: 2, last_page: 2 } });
+
+      const comments = await service.listComments(CODE, TRACE);
+
+      expect(ids(comments)).toEqual([1, 2]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(urlOf(1)).toBe(`https://osd.test/api/tickets/${CODE}/comentarios?page=2`);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('[OSDN-R16] con `meta.last_page` 3 lee las paginas 2 y 3 aunque no venga `links`', async () => {
+      respond(200, { data: [{ id: 1 }], meta: { current_page: 1, last_page: 3 } });
+      respond(200, { data: [{ id: 2 }], meta: { current_page: 2, last_page: 3 } });
+      respond(200, { data: [{ id: 3 }], meta: { current_page: 3, last_page: 3 } });
+
+      expect(ids(await service.listComments(CODE, TRACE))).toEqual([1, 2, 3]);
+      expect(urlOf(2)).toContain('?page=3');
+    });
+
+    it('[OSDN-R16] con solo `meta.total` mayor a lo recibido, sigue hasta que una pagina venga vacia', async () => {
+      respond(200, { data: [{ id: 1 }, { id: 2 }], meta: { total: 3 } });
+      respond(200, { data: [{ id: 3 }], meta: { total: 3 } });
+
+      expect(ids(await service.listComments(CODE, TRACE))).toEqual([1, 2, 3]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('[OSDN-R16] la pagina siguiente se pide al host de OSD configurado, nunca a la URL que trae `links.next`', async () => {
+      respond(200, { data: [{ id: 1 }], links: { next: 'https://otro.host/robar?page=2' } });
+      respond(200, { data: [{ id: 2 }] });
+
+      await service.listComments(CODE, TRACE);
+
+      expect(urlOf(1).startsWith('https://osd.test/api/tickets/')).toBe(true);
+      expect(urlOf(1)).not.toContain('otro.host');
+    });
+
+    it('anti-duplicado del envio (sin `complete`): corta a las 20 paginas, devuelve lo leido y avisa sin incluir los comentarios', async () => {
+      const texto = 'datos sensibles del ticket';
+      for (let page = 1; page <= 25; page++) {
+        respond(200, { data: [{ id: page, comment: texto }], meta: { current_page: page, last_page: 25 } });
+      }
+
+      const comments = await service.listComments(CODE, TRACE);
+
+      expect(comments).toHaveLength(20);
+      expect(fetchMock).toHaveBeenCalledTimes(20);
+      const msg = String(warn.mock.calls[0][0]);
+      expect(msg).toContain(CODE);
+      expect(msg).not.toContain(texto);
+    });
+
+    it('[OSDN-R16] con `complete` (la importacion) nunca devuelve una vista parcial: al tope de 20 paginas rechaza y avisa sin incluir los comentarios', async () => {
+      const texto = 'datos sensibles del ticket';
+      for (let page = 1; page <= 25; page++) {
+        respond(200, { data: [{ id: page, comment: texto }], meta: { current_page: page, last_page: 25 } });
+      }
+
+      await expect(service.listComments(CODE, TRACE, { complete: true })).rejects.toMatchObject({
+        upstreamReason: 'list-comments-page-cap',
       });
 
-      await service.listComments(CODE, TRACE);
-
-      expect(String(warn.mock.calls[0][0])).toContain('pagina parcial');
-    });
-
-    it('`meta.last_page > 1` -> WARN aunque links no venga', async () => {
-      respond(200, { data: [{ id: 1 }], meta: { current_page: 1, last_page: 3, total: 45 } });
-
-      await service.listComments(CODE, TRACE);
-
+      expect(fetchMock).toHaveBeenCalledTimes(20);
       const msg = String(warn.mock.calls[0][0]);
-      expect(msg).toContain('PAGINADOS');
-      expect(msg).toContain('lastPage=3');
       expect(msg).toContain(CODE);
+      expect(msg).not.toContain(texto);
     });
 
-    it('`meta.total` mayor que lo recibido -> WARN (red de seguridad si el paginator cambia de forma)', async () => {
-      respond(200, { data: [{ id: 1 }, { id: 2 }], meta: { total: 40 } });
+    it('[OSDN-R16] con `complete` y menos paginas que el tope, devuelve todos los comentarios', async () => {
+      respond(200, { data: [{ id: 1 }], meta: { current_page: 1, last_page: 2 } });
+      respond(200, { data: [{ id: 2 }], meta: { current_page: 2, last_page: 2 } });
 
-      await service.listComments(CODE, TRACE);
+      const comments = await service.listComments(CODE, TRACE, { complete: true });
 
-      expect(warn).toHaveBeenCalled();
+      expect(comments.map((c) => c.id)).toEqual([1, 2]);
+      expect(warn).not.toHaveBeenCalled();
     });
 
-    it('una sola pagina completa (`last_page: 1`, total == recibidos) -> sin WARN', async () => {
+    it('una sola pagina completa (`last_page: 1`, total == recibidos) -> sin pedir otra ni WARN', async () => {
       respond(200, { data: [{ id: 1 }, { id: 2 }], meta: { current_page: 1, last_page: 1, total: 2 } });
 
       await service.listComments(CODE, TRACE);
 
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it('body sin `data` -> [] y sin WARN de paginacion (el dedup simplemente postea)', async () => {
+    it('body sin `data` -> [] y sin pedir otra pagina (el dedup simplemente postea)', async () => {
       respond(200, {});
 
       expect(await service.listComments(CODE, TRACE)).toEqual([]);
-      expect(warn).not.toHaveBeenCalled();
-    });
-
-    it('el WARN NO incluye los comentarios, solo metadata (R27)', async () => {
-      const texto = 'datos sensibles del ticket';
-      respond(200, { data: [{ id: 1, comment: texto }], meta: { last_page: 2 } });
-
-      await service.listComments(CODE, TRACE);
-
-      expect(String(warn.mock.calls[0][0])).not.toContain(texto);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('status != 2xx -> OnnixUpstreamError (si NO podemos preguntar, NO se postea a ciegas)', async () => {
       respond(500, { message: 'boom' });
+
+      await expect(service.listComments(CODE, TRACE)).rejects.toBeInstanceOf(
+        OnnixUpstreamError,
+      );
+    });
+
+    it('[OSDN-R16] si falla una pagina intermedia -> OnnixUpstreamError: nunca una vista parcial', async () => {
+      respond(200, { data: [{ id: 1 }], meta: { current_page: 1, last_page: 2 } });
+      respond(503, { message: 'boom' });
 
       await expect(service.listComments(CODE, TRACE)).rejects.toBeInstanceOf(
         OnnixUpstreamError,
