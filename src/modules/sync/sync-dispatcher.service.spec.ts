@@ -8,6 +8,7 @@ import { AppConfigService } from '../../config/app.config';
 import { OutboxService, SKIPPED_MESSAGE_DELETED_EXTERNAL_ID } from './outbox.service';
 import { OnnixClientService } from './onnix-client.service';
 import { OnnixMappingService } from './onnix-mapping.service';
+import { OsdNotesImportService } from './osd-notes-import.service';
 import { OnnixUpstreamError } from './errors';
 import { OutboxEventType, OutboxRow, OutboxStatus } from './types/outbox.types';
 import {
@@ -40,6 +41,7 @@ describe('SyncDispatcherService', () => {
   let outbox: DeepMockProxy<OutboxService>;
   let onnix: DeepMockProxy<OnnixClientService>;
   let mapping: DeepMockProxy<OnnixMappingService>;
+  let notesImport: DeepMockProxy<OsdNotesImportService>;
 
   beforeEach(() => {
     prisma = mockDeep<PrismaService>();
@@ -47,6 +49,7 @@ describe('SyncDispatcherService', () => {
     outbox = mockDeep<OutboxService>();
     onnix = mockDeep<OnnixClientService>();
     mapping = mockDeep<OnnixMappingService>();
+    notesImport = mockDeep<OsdNotesImportService>();
 
     config.onnixSyncEnabled = true;
     config.onnixSyncBatchSize = 50;
@@ -60,8 +63,10 @@ describe('SyncDispatcherService', () => {
     // devolveria una funcion y setTimeout la interpretaria como NaN → 1ms, lo que
     // haria pasar por accidente los tests de "no corre antes del debounce".
     config.onnixSyncDrainDebounceMs = 3000;
+    // Importacion de notas de OSD (osd-notas-entrantes) APAGADA por defecto, explicito por la misma razon.
+    config.onnixNotesImportEnabled = false;
 
-    service = new SyncDispatcherService(prisma, config, outbox, onnix, mapping);
+    service = new SyncDispatcherService(prisma, config, outbox, onnix, mapping, notesImport);
     // Neutraliza los backoffs reales (retryWithJitter -> sleep) para tests rapidos.
     jest
       .spyOn(service as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep')
@@ -973,6 +978,70 @@ describe('SyncDispatcherService', () => {
     });
   });
 
+  // ── osd-notas-entrantes — la importacion de notas cuelga del tick ─────────────
+
+  describe('osd-notas-entrantes — importacion de notas internas en el tick', () => {
+    beforeEach(() => {
+      outbox.claim.mockResolvedValue([]);
+    });
+
+    it('[OSDN-R1] con ONNIX_NOTES_IMPORT_ENABLED apagado el tick drena y no importa nada', async () => {
+      spyLog('log');
+      const drainSpy = jest.spyOn(service, 'processPending');
+
+      await service.tick();
+
+      expect(drainSpy).toHaveBeenCalledTimes(1);
+      expect(notesImport.importAll).not.toHaveBeenCalled();
+      expect(onnix.listComments).not.toHaveBeenCalled();
+    });
+
+    it('[OSDN-R2] con el interruptor prendido, el tick importa una vez, despues de drenar', async () => {
+      spyLog('log');
+      config.onnixNotesImportEnabled = true;
+      const drainSpy = jest.spyOn(service, 'processPending');
+
+      await service.tick();
+
+      expect(notesImport.importAll).toHaveBeenCalledTimes(1);
+      expect(notesImport.importAll).toHaveBeenCalledWith(expect.any(String));
+      expect(drainSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        notesImport.importAll.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('[OSDN-R1] con el sync apagado no importa aunque el interruptor de notas este prendido', async () => {
+      config.onnixSyncEnabled = false;
+      config.onnixNotesImportEnabled = true;
+
+      await service.tick();
+
+      expect(notesImport.importAll).not.toHaveBeenCalled();
+    });
+
+    it('[OSDN-R15] si la importacion falla, el tick termina igual y lo deja en el log', async () => {
+      spyLog('log');
+      const warn = spyLog('warn');
+      config.onnixNotesImportEnabled = true;
+      notesImport.importAll.mockRejectedValueOnce(new Error('boom'));
+
+      await expect(service.tick()).resolves.toBeUndefined();
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('onnix-notes-import'));
+      expect(service.isDraining()).toBe(false);
+    });
+
+    it('[OSDN-R2] el drain-on-enqueue y los eventos de ticket no importan: solo el ciclo de 20 minutos', async () => {
+      spyLog('log');
+      config.onnixNotesImportEnabled = true;
+
+      service.onTicketEvent();
+      await new Promise((r) => setImmediate(r));
+
+      expect(notesImport.importAll).not.toHaveBeenCalled();
+    });
+  });
+
   // ── #51 FIX D — un mensaje borrado no apaga el anti-duplicado ───────────────
 
   /**
@@ -1129,7 +1198,7 @@ describe('SyncDispatcherService', () => {
       ]);
       onnix.addComment.mockResolvedValue(okComment());
 
-      const svc = new SyncDispatcherService(prisma, config, realOutbox, onnix, mapping);
+      const svc = new SyncDispatcherService(prisma, config, realOutbox, onnix, mapping, notesImport);
       jest
         .spyOn((svc as unknown as { logger: Logger }).logger, 'log')
         .mockImplementation(() => undefined);
@@ -1233,7 +1302,7 @@ describe('SyncDispatcherService', () => {
         fakePostgresClaim([r3, r1, r2]),
       );
 
-      const svc = new SyncDispatcherService(prisma, config, realOutbox, onnix, mapping);
+      const svc = new SyncDispatcherService(prisma, config, realOutbox, onnix, mapping, notesImport);
       jest
         .spyOn(svc as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep')
         .mockResolvedValue(undefined);

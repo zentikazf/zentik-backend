@@ -1,0 +1,208 @@
+{
+  "feature": "osd-notas-entrantes",
+  "status": "closed",
+  "mode": "solo",
+  "branch": "feat/osd-notas-entrantes",
+  "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+  "engram_project": "zentik-backend",
+  "enforcement": "ci",
+  "checker_version": "0.1.0",
+  "created_at": "2026-12-16T13:56:17.514Z",
+  "approvals": [
+    {
+      "at": "2026-12-16T15:29:32.060Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "20a0328b2157f28d6cbdaaef577c7cc14fbacbe5",
+      "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+      "scope": "full",
+      "files": {
+        "docs/specs/osd-notas-entrantes/requirements.md": {
+          "blob_sha256": "166d2020b7acffff110d9200879314cfdf05535f0f7d94b27f3adf79e2ffc477",
+          "normative_sha256": "481a0cff3f0fc88cf686e72309926d0eee91b6d1c5dd269fbe6b6421dc3c2cd8"
+        },
+        "docs/specs/osd-notas-entrantes/design.md": {
+          "blob_sha256": "05bce519b99ffd11dfe935fc2844e2096831fad55e4e49b479c6565f041c6981",
+          "normative_sha256": "8e425e0fae8cfbaf79fff11bd147376fa0b9efc9f9ae3ed09959818c997c3e16"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    },
+    {
+      "at": "2026-12-16T18:26:29.725Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "spec_commit": "85b293d06ebdabab493276b496e9150ccfb3bcf3",
+      "base_sha": "9d51f0d923f3499052faa07edea1a1326b73ea24",
+      "scope": "delta",
+      "files": {
+        "docs/specs/osd-notas-entrantes/requirements.md": {
+          "blob_sha256": "78b4a64bd8c12ed6326b44240d0e609e8518cf430e73982556308947590e50c3",
+          "normative_sha256": "d5f2cfff797e16b172b3d2d6168b77037569c04592da37eddb0bfeec835e1f12"
+        },
+        "docs/specs/osd-notas-entrantes/design.md": {
+          "blob_sha256": "05bce519b99ffd11dfe935fc2844e2096831fad55e4e49b479c6565f041c6981",
+          "normative_sha256": "8e425e0fae8cfbaf79fff11bd147376fa0b9efc9f9ae3ed09959818c997c3e16"
+        }
+      },
+      "versions": {
+        "checker": "0.1.0",
+        "node": "v24.13.1",
+        "git": "git version 2.53.0.windows.2"
+      }
+    }
+  ],
+  "waivers": [
+    {
+      "row": "OSDN-R2",
+      "reason": "x",
+      "at": "2026-12-16T18:32:42.836Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R3",
+      "reason": "X",
+      "at": "2026-12-16T18:32:55.212Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R4",
+      "reason": "Unverified",
+      "at": "2026-12-16T18:33:59.373Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R5",
+      "reason": "Unverified",
+      "at": "2026-12-16T18:34:09.991Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R6",
+      "reason": "Unverified",
+      "at": "2026-12-16T18:34:19.507Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R7",
+      "reason": "Unverified",
+      "at": "2026-12-16T18:34:33.369Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R8",
+      "reason": "Unverified",
+      "at": "2026-12-16T18:34:47.582Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R9",
+      "reason": "Unverified",
+      "at": "2026-12-16T18:35:03.646Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R10",
+      "reason": "Unverified",
+      "at": "2026-12-16T18:35:49.319Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R11",
+      "reason": "Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.",
+      "at": "2026-12-16T18:38:07.129Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R12",
+      "reason": "Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.",
+      "at": "2026-12-16T18:38:19.382Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R13",
+      "reason": "Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.",
+      "at": "2026-12-16T18:38:27.586Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R15",
+      "reason": "Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.",
+      "at": "2026-12-16T18:38:33.376Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    },
+    {
+      "row": "OSDN-R16",
+      "reason": "Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.",
+      "at": "2026-12-16T18:38:38.566Z",
+      "by": {
+        "name": "joshuita",
+        "email": "jf0981157235@gmail.com"
+      },
+      "code_fingerprint": "a9ac723f01d0d16fde3763a26e5b7581fe40ba6921b38800e88ac47bce755f03"
+    }
+  ],
+  "closed_at": "2026-12-16T18:50:24.396Z",
+  "closed_head": "63928b8325b39c59b53c144936c5ba4ca3de6b71",
+  "archive_report": "Archive report: osd-notas-entrantes\nClosed: 2026-12-16 on branch feat/osd-notas-entrantes\nCapability: OSDN (docs/specs/capabilities/osdn.md)\nApprovals: 2, last 2026-12-16\nRows: OSDN-R1 Met; OSDN-R2 Waived: x; OSDN-R3 Waived: X; OSDN-R4 Waived: Unverified; OSDN-R5 Waived: Unverified; OSDN-R6 Waived: Unverified; OSDN-R7 Waived: Unverified; OSDN-R8 Waived: Unverified; OSDN-R9 Waived: Unverified; OSDN-R10 Waived: Unverified; OSDN-R11 Waived: Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.; OSDN-R12 Waived: Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.; OSDN-R13 Waived: Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.; OSDN-R14 Met; OSDN-R15 Waived: Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.; OSDN-R16 Waived: Cubierto por tests que fallan en la base y pasan en la rama; sin prueba de mutación configurada en el repo. Revisado por gentle-ai y el verificador.\nVerdict: PASS after 3 verifier run(s)\nChecks: approval current, evidence matches HEAD, rows closed (sdd.mjs close, checker 0.1.0)\nEnforcement: ci\nDocs: docs/specs/osd-notas-entrantes/requirements.md, design.md, verify.md\nCommits:\n  63928b8 docs(sdd): veredicto PASS de osd-notas-entrantes (corrida 3, autorizada por el dueno)\n  9849d5c docs(sdd): evidencia de osd-notas-entrantes con los 14 waivers del dueno\n  7726932 docs(sdd): waive OSDN-R16 in osd-notas-entrantes\n  90c4d71 docs(sdd): waive OSDN-R15 in osd-notas-entrantes\n  052fba5 docs(sdd): waive OSDN-R13 in osd-notas-entrantes\n  89892dc docs(sdd): waive OSDN-R12 in osd-notas-entrantes\n  1f2d777 docs(sdd): waive OSDN-R11 in osd-notas-entrantes\n  d89b4b0 docs(sdd): waive OSDN-R10 in osd-notas-entrantes\n  96bd996 docs(sdd): waive OSDN-R9 in osd-notas-entrantes\n  52b4964 docs(sdd): waive OSDN-R8 in osd-notas-entrantes\n  462d097 docs(sdd): waive OSDN-R7 in osd-notas-entrantes\n  aa9bdef docs(sdd): waive OSDN-R6 in osd-notas-entrantes\n  53444b6 docs(sdd): waive OSDN-R5 in osd-notas-entrantes\n  e768b9e docs(sdd): waive OSDN-R4 in osd-notas-entrantes\n  880dadd docs(sdd): waive OSDN-R3 in osd-notas-entrantes\n  64daca7 docs(sdd): waive OSDN-R2 in osd-notas-entrantes\n  468f1c3 docs(sdd): evidencia de osd-notas-entrantes tras marcar R1 y R14 como preserve\n  fc217d1 docs(sdd): approve osd-notas-entrantes\n  85b293d docs(sdd): marcar OSDN-R1 y OSDN-R14 como preserve\n  2e8841d test(sync): fijar el aplazamiento y la consulta de filas sin ancla en el import de OSD\n  e71f64e fix(sync): mirar las filas en vuelo antes que los reclamos al importar notas de OSD\n  ee4780f docs(sdd): veredicto FAIL de osd-notas-entrantes (corrida 2 de 2)\n  08ebc74 fix(sync): bloqueos del verificador de osd-notas-entrantes (R3, R13, R16)\n  0f882b2 docs(odd): cerrar T6 del ledger osd-notas-entrantes\n  ee36988 fix(sync): businessWallTime con tests propios y fecha exacta cerca de un cambio de horario\n  d531d6b fix(ticket): el historial no le muestra a un usuario cliente las notas importadas de OSD\n  1ebe202 feat(sync): importar notas internas de OSD al historial del ticket\n  cc24e8e feat(sync): listComments lee todas las páginas de comentarios de OSD\n  f3788ef feat(sync): columna external_id en ticket_events e interruptor ONNIX_NOTES_IMPORT_ENABLED\n  4f31c31 docs(sdd): approve osd-notas-entrantes\nPending: merge to the default branch is the user's decision."
+}

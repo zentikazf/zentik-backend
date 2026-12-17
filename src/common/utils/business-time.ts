@@ -141,6 +141,29 @@ export function rangeEnd(param: string): Date {
   return DAY_KEY.test(param) ? businessDayRange(param, param).lte : new Date(param);
 }
 
+const WALL_TIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/;
+
+/**
+ * OSDN-R5 — fecha y hora sin zona ('YYYY-MM-DD HH:mm[:ss[.fff]]', como las da OSD) leída como hora de Paraguay. Un texto
+ * con zona explícita (ISO con `Z` u offset) se toma tal cual. Devuelve null si no se puede leer.
+ */
+export function businessWallTime(text: string | undefined): Date | null {
+  if (!text) return null;
+  const m = WALL_TIME.exec(text.trim());
+  if (!m) {
+    const instant = /(?:Z|[+-]\d{2}:?\d{2})$/.test(text.trim()) ? Date.parse(text) : NaN;
+    return Number.isNaN(instant) ? null : new Date(instant);
+  }
+  const [year, month, day, hour, minute, second] = m.slice(1).map((v) => Number(v ?? 0));
+  const wall = Date.UTC(year, month - 1, day, hour, minute, second);
+  // Date.UTC corre los fuera de rango al mes siguiente (30/02 → 02/03): eso no es una fecha válida.
+  if (utcDayKey(wall) !== m.slice(1, 4).join('-')) return null;
+  // Dos pasadas: el desfase se mide en el instante real, no en la hora leída como UTC; cerca de un cambio de
+  // horario (hasta 2024) la primera cuenta cae del otro lado del cambio.
+  const guess = wall - tzOffsetMinutes(new Date(wall), BUSINESS_TZ) * 60000;
+  return new Date(wall - tzOffsetMinutes(new Date(guess), BUSINESS_TZ) * 60000);
+}
+
 /** R1.1 — fechas sin hora de `fromKey` a `toKey`, por calendario y sin convertir (R0.3). */
 export function dateOnlyRange(fromKey: string, toKey: string): { gte: Date; lte: Date } {
   return { gte: dateOnly(fromKey), lte: dateOnly(toKey) };

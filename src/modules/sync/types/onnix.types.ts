@@ -189,14 +189,13 @@ export interface OnnixPaginationLinks {
  * `OnnixTicketComentario[]`.
  *
  * Se usa para reconocer el POST propio que se perdio en un fallo ambiguo (timeout
- * que NO prueba que OSD no lo haya procesado); NUNCA se loggea el contenido: es
- * conversacion del cliente.
+ * que NO prueba que OSD no lo haya procesado) y para importar las notas internas de
+ * OSD (osd-notas-entrantes); NUNCA se loggea el contenido: es conversacion del cliente.
  *
- * `meta`/`links` (#51 FIX 10): `{ data: [...] }` es EXACTAMENTE el envoltorio de un
- * paginator de Laravel, que ademas pagina por default las colecciones grandes. Si
- * OSD pagina, el GET trae solo la primera pagina y el dedup corre sobre una vista
- * PARCIAL del hilo. La direccion del fallo es duplicar (aceptable, R2), pero tiene
- * que ser visible en los logs: no implementamos la paginacion, la detectamos.
+ * `meta`/`links` (#51 FIX 10, OSDN-R16): `{ data: [...] }` es EXACTAMENTE el envoltorio
+ * de un paginator de Laravel, que pagina por default las colecciones grandes. El
+ * cliente recorre todas las paginas (`?page=N` sobre el host configurado) y devuelve
+ * el hilo completo; ver `OnnixClientService.listComments`.
  */
 export interface OnnixListComentariosResponse {
   data: OnnixTicketComentario[];

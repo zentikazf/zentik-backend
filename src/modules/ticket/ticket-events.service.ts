@@ -64,10 +64,12 @@ export class TicketEventsService {
 
   /**
    * Get the timeline of a ticket (most recent first).
+   * `excludeImported` leaves out events that came from outside (`externalId` set): today, the internal notes
+   * imported from OSD, which a client user must not see (osd-notas-entrantes, OSDN-R13).
    */
-  async listByTicket(ticketId: string, limit = 100) {
+  async listByTicket(ticketId: string, { limit = 100, excludeImported = false } = {}) {
     return this.prisma.ticketEvent.findMany({
-      where: { ticketId },
+      where: { ticketId, ...(excludeImported ? { externalId: null } : {}) },
       orderBy: { createdAt: 'desc' },
       take: Math.min(limit, 200),
       include: {

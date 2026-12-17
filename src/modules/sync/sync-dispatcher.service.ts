@@ -11,6 +11,7 @@ import {
 } from './outbox.service';
 import { OnnixClientService } from './onnix-client.service';
 import { OnnixMappingService } from './onnix-mapping.service';
+import { OsdNotesImportService } from './osd-notes-import.service';
 import { OnnixUpstreamError } from './errors';
 import { DrainResult, OutboxRow } from './types/outbox.types';
 import { OnnixCreateTicketBody } from './types/onnix.types';
@@ -128,6 +129,7 @@ export class SyncDispatcherService implements OnModuleDestroy {
     private readonly outbox: OutboxService,
     private readonly onnix: OnnixClientService,
     private readonly mapping: OnnixMappingService,
+    private readonly notesImport: OsdNotesImportService,
   ) {}
 
   // ── Disparadores ───────────────────────────────────────────────────────────
@@ -146,6 +148,14 @@ export class SyncDispatcherService implements OnModuleDestroy {
    * Perder el tick no cuesta nada: el cron vuelve en 20 min y el drenado en vuelo
    * esta procesando la MISMA cola ahora mismo (con su propio seguimiento agendado
    * si quedo trabajo). Por eso retorna a secas y no re-agenda.
+   *
+   * Despues de drenar, y solo desde este cron (osd-notas-entrantes, OSDN-R1/R2),
+   * importa las notas internas de OSD si `ONNIX_NOTES_IMPORT_ENABLED` esta prendido.
+   * El drain-on-enqueue y los eventos de ticket no la disparan: una cola movida no
+   * suma lecturas a OSD. No toma `running`, asi que no frena los drenados de chat
+   * mientras lee OSD; corre segura en paralelo porque lee OSD antes que los reclamos
+   * y deja para el proximo ciclo los tickets con comentarios todavia sin sincronizar.
+   * Un fallo se loggea y no se propaga: el trabajo de la outbox de este tick ya esta hecho.
    */
   @Cron(SYNC_CRON, {
     name: 'onnix-sync',
@@ -154,6 +164,15 @@ export class SyncDispatcherService implements OnModuleDestroy {
   async tick(): Promise<void> {
     if (!this.config.onnixSyncEnabled || this.running) return;
     await this.processPending();
+    if (!this.config.onnixNotesImportEnabled) return;
+    const traceId = randomUUID();
+    try {
+      await this.notesImport.importAll(traceId);
+    } catch (e) {
+      this.logger.warn(
+        `onnix-notes-import fallo el ciclo (el proximo tick reintenta) error=${(e as Error)?.name ?? 'Error'} traceId=${traceId}`,
+      );
+    }
   }
 
   /**

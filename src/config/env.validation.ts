@@ -90,6 +90,9 @@ export const envSchema = z.object({
   // escribir en Onnix (que no tiene endpoint de borrado). Ortogonal a ENABLED:
   // requiere ENABLED=true para que el pipeline corra.
   ONNIX_SYNC_DRY_RUN: z.string().optional(),
+  // Importar notas internas de OSD al historial del ticket (OSDN-R1). Opt-in: solo
+  // `true` lo prende; ausente o cualquier otro valor lo deja apagado.
+  ONNIX_NOTES_IMPORT_ENABLED: z.string().optional(),
   // Scoping multi-tenant: CSV de org cuids habilitadas para sync Onnix. Opcional;
   // si esta vacia/ausente, el outbox no captura tickets de ninguna organizacion.
   ONNIX_SYNC_ORG_IDS: z.string().optional(),
