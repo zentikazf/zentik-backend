@@ -111,6 +111,8 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
       breachedOpen: 1,
       onTime: 1,
       closedByInactivity: 0,
+      // Un En curso y un Nuevo sin tarea; el Cancelado sin asignados ya no espera a nadie.
+      unassignedOpen: 2,
       // Primera respuesta: 10, 20, 30 y 60 minutos → (20 + 30) / 2.
       firstResponseMedianMinutes: 25,
       // Resolución, solo los RESOLVED: 120 y 300 minutos.
@@ -231,6 +233,19 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
     ]);
   });
 
+  it('falta por asignar: los abiertos sin responsable, y no los resueltos, los cancelados ni los asignados', () => {
+    const tickets = [
+      ticket({ status: 'OPEN' }),
+      ticket({ status: 'IN_PROGRESS', task: { assignments: [] } }),
+      ticket({ status: 'WAITING_CLIENT' }),
+      ticket({ status: 'RESOLVED' }),
+      ticket({ status: 'CLOSED' }),
+      ticket({ status: 'OPEN', task: assigned(ANA) }),
+    ];
+
+    expect(summarizeTickets(tickets, RANGE, 0, 0).totals.unassignedOpen).toBe(3);
+  });
+
   it('sin tickets: todo en cero, medianas null y listas vacías', () => {
     const summary = summarizeTickets([], RANGE, 5, 0);
 
@@ -244,6 +259,7 @@ describe('summarizeTickets — cuenta del resumen de Soporte (BC3)', () => {
       breachedOpen: 0,
       onTime: 0,
       closedByInactivity: 0,
+      unassignedOpen: 0,
       firstResponseMedianMinutes: null,
       resolutionMedianMinutes: null,
     });

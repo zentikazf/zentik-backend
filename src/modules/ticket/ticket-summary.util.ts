@@ -19,6 +19,8 @@ export interface TicketsSummary {
     onTime: number;
     /** esperando-cliente (TKWAIT-R11): los cerrados por inactividad del cliente, que no entran en el SLA. */
     closedByInactivity: number;
+    /** "Falta por asignar": los que siguen abiertos (`OPEN_STATUSES`) sin ningún responsable. */
+    unassignedOpen: number;
     firstResponseMedianMinutes: number | null;
     resolutionMedianMinutes: number | null;
   };
@@ -253,6 +255,7 @@ export function summarizeTickets(
       breachedOpen: breached.filter((t) => OPEN_STATUSES.includes(t.status)).length,
       onTime: withSla - breached.length,
       closedByInactivity: tickets.filter(isInactivityClose).length,
+      unassignedOpen: unassigned.filter((t) => OPEN_STATUSES.includes(t.status)).length,
       firstResponseMedianMinutes: medianMinutes(firstResponseMs(tickets)),
       resolutionMedianMinutes: medianMinutes(
         resolved.flatMap((t) => (t.resolvedAt ? [t.resolvedAt.getTime() - t.createdAt.getTime()] : [])),
